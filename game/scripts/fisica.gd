@@ -65,6 +65,7 @@ var _cab := 0.0; var _bal := 0.0; var _sus := 0.0  # movimiento de la suspensió
 var hundido := [0.0, 0.0, 0.0, 0.0]                # recorrido de cada rueda respecto a la carrocería
 var moviles: Array = []       # coches del tráfico: {c, h, a, n, v}
 var ciudad := false
+var aceras: Dictionary = {}; var tableros: Array = []      # Granada: qué está a ras de calzada (medio metro) y puentes cercanos
 var monte := false             # mapa con relieve: alturas de 16 bits, un punto por metro
 var alt_z0 := 0.0; var alt_z1 := 0.0
 var alturas: PackedByteArray; var alt_w := 0; var alt_h := 0; var alt_o := Vector2.ZERO; var alt_e := 0.125
@@ -116,7 +117,15 @@ func relieve(p: Vector2) -> float:
 	return alt_z0 + (alt_z1 - alt_z0) / 65535.0 * lerpf(lerpf(alturas.decode_u16(i), alturas.decode_u16(i + 2), x), lerpf(alturas.decode_u16(j), alturas.decode_u16(j + 2), x), y)
 
 func suelo(p: Vector2) -> float:
-	if monte: return relieve(p)
+	if monte:
+		var h := relieve(p)
+		if not aceras.is_empty():
+			var t := Vector2i(int(floor(p.x / 200.0)), int(floor(-p.y / 200.0))); var m: Variant = aceras.get(t)
+			if m != null: var ix := clampi(int((p.x - t.x * 200.0) * 2.0), 0, 399); var iy := clampi(int((-p.y - t.y * 200.0) * 2.0), 0, 399); if (m[iy * 50 + (ix >> 3)] >> (ix & 7)) & 1 == 0: h += 0.12
+			for q: Array in tableros:
+				var c := Geometry2D.get_closest_point_to_segment(p, q[0], q[1]); if c.distance_squared_to(p) > q[4] * q[4]: continue
+				var z: float = lerpf(q[2], q[3], c.distance_to(q[0]) / maxf(0.01, q[0].distance_to(q[1]))); if z > h and absf(z - alto) < 1.3: h = z
+		return h
 	if ciudad:
 		var ix := int((p.x - alt_o.x) / alt_e); var iy := int((p.y - alt_o.y) / alt_e)
 		return 0.0 if ix < 0 or iy < 0 or ix >= alt_w or iy >= alt_h else alturas[iy * alt_w + ix] * 0.14 / 255.0

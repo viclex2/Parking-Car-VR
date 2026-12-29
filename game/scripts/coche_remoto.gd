@@ -46,7 +46,7 @@ func _sonido(n: String, u: float, d: float) -> AudioStreamPlayer3D:
 
 func recibe(b: PackedByteArray) -> void:
 	_p = Vector3(b.decode_float(0), b.decode_float(4), b.decode_float(8)); _y = b.decode_half(12); _cab = b.decode_half(14); _bal = b.decode_half(16); var v := b.decode_half(18); _dir = b.decode_half(20); _rpm = b.decode_half(22); _l = b.decode_u8(24); _v = v; _edad = 0.0
-	var bien: bool = b.decode_u8(25) == mundo.ultima or (b.decode_u8(25) < 3 and mundo.ultima < 3) or (b.decode_u8(25) in [3, 4, 5] and mundo.ultima in [3, 4, 5]) or (b.decode_u8(25) > 5 and mundo.ultima > 5)
+	var bien: bool = mundo.grupo(b.decode_u8(25)) == mundo.grupo(mundo.ultima)
 	if bien and not hay: f.pos = Vector2(_p.x, _p.z); f.yaw = _y; f.alto = _p.y
 	hay = bien; visible = hay
 

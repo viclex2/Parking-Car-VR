@@ -76,7 +76,7 @@ func preparar() -> void:
 		var mo: Array = mots[4 if k in ["autobus", "ambulancia", "reparto", "pickup"] else (2 if k == "scooter" else randi() % 4)]; var a := AudioStreamPlayer3D.new(); a.stream = mo[1]; a.unit_size = 3.0; a.max_distance = 42.0; a.volume_db = -12.0; a.position.y = 0.6; n.add_child(a); sonidos.append(a)
 		var h := AudioStreamPlayer3D.new(); h.stream = pito; h.unit_size = 7.0; h.max_distance = 60.0; h.volume_db = -4.0; n.add_child(h)
 		var ej: float = (W[k][0][1] - W[k][1][1]) * 0.5
-		bots.append({"k": k, "n": n, "c": 0, "s": 0.0, "v": 0.0, "a": 0.0, "L": L, "W": A, "sig": -1, "sig2": -1, "ant": -1, "rd": rd, "it": it, "carr": carr, "aud": a, "mr": 1.0 / float(mo[0]), "rv": 850.0, "pito": h, "ej": ej, "des": (W[k][0][1] + W[k][1][1]) * 0.5, "giro": 0.0, "freno": 0.0, "esp": 0.0, "susto": 0.0, "cruza": false, "gi": 0, "yaw": 0.0, "ganas": randf_range(0.88, 1.08), "tb": randf()})
+		bots.append({"k": k, "n": n, "c": 0, "s": 0.0, "v": 0.0, "a": 0.0, "L": L, "W": A, "sig": -1, "sig2": -1, "ant": -1, "rd": rd, "it": it, "carr": carr, "aud": a, "fuera": false, "mr": 1.0 / float(mo[0]), "rv": 850.0, "pito": h, "ej": ej, "des": (W[k][0][1] + W[k][1][1]) * 0.5, "giro": 0.0, "freno": 0.0, "esp": 0.0, "susto": 0.0, "cruza": false, "gi": 0, "yaw": 0.0, "ganas": randf_range(0.88, 1.08), "tb": randf()})
 		cajas.append({"c": Vector2(9999, 9999), "h": Vector2(L * 0.5, A * 0.5), "a": 0.0, "n": 0, "v": Vector2.ZERO, "bot": i})
 
 func poner_luces(si: bool) -> void:
@@ -87,6 +87,11 @@ func poner_luces(si: bool) -> void:
 func repartir() -> void:
 	## coloca los coches repartidos, lejos del jugador
 	for o: Array in ocup: o.clear()
+	if ciudad.grande:
+		for i in bots.size():
+			_aparta(i)
+			if i < n_act: _lleva(i, true)
+		return
 	var L := []; for i in C.size(): if C[i].t == "via": L.append(i)
 	L.shuffle(); var j := 0; var yo: Vector2 = ciudad.mundo.coche.f.pos
 	for b: Dictionary in bots:
@@ -97,6 +102,36 @@ func repartir() -> void:
 			if ok: b.c = c; b.s = s; break
 		b.v = 4.0; b.a = 0.0; b.sig = -1; b.sig2 = -1; b.ant = -1; b.esp = 0.0; b.susto = 0.0; b.cruza = false
 		ocup[b.c].append(bots.find(b)); _elige(b); _poner(b, 0.0)
+
+# ------------------------------------------------------------------ mapas grandes: el tráfico va siempre alrededor de quien conduce
+var R_TRAF := 175.0 if Equipo.movil else 290.0
+## sin sitio cerca (barrios sin tráfico): fuera del mapa hasta que lo haya
+func _aparta(i: int) -> void:
+	var b: Dictionary = bots[i]; ocup[b.c].erase(i); b.fuera = true; b.v = 0.0; b.n.visible = false; b.n.position = Vector3(99999, 0, 99999); cajas[i].c = Vector2(99999, 99999)
+
+func _lleva(i: int, cerca := false) -> bool:
+	var b: Dictionary = bots[i]; var FF: Array = ciudad.mundo.fisicas(); var yo: Vector2 = FF[randi() % FF.size()].pos; var L: Array = ciudad.vias_cerca(yo, R_TRAF)
+	if L.is_empty(): return false
+	for vez in 24:
+		var c: int = L.pick_random(); var x: Dictionary = C[c]; if x.t != "via" or x.l < 4.0: continue
+		if b.k == "autobus" and x.prio < 4: continue
+		if x.prio <= 2 and randf() < 0.45: continue                    # más coches en las calles principales
+		var s := randf_range(1.0, x.l - 1.0); var p := punto(c, s); var d := 1e9
+		for f: Fisica in FF: d = minf(d, f.pos.distance_to(p))
+		if d < (24.0 if cerca else R_TRAF * 0.42) or d > R_TRAF * 0.92: continue
+		var ok := true
+		for j in bots.size(): if j != i and j < n_act and Vector2(bots[j].n.position.x, bots[j].n.position.z).distance_squared_to(p) < 200.0: ok = false; break
+		if not ok: continue
+		ocup[b.c].erase(i); b.fuera = false; b.n.visible = true; b.c = c; b.s = s; b.v = minf(x.v * 0.6, 8.0); b.a = 0.0; b.sig = -1; b.sig2 = -1; b.ant = -1; b.esp = 0.0; b.susto = 0.0; b.cruza = false; b.err = 0.0; ocup[c].append(i); _elige(b); _poner(b, 0.0); b.n.reset_physics_interpolation(); return true
+	return false
+
+func reciclar() -> void:
+	if dirigido: return
+	var FF: Array = ciudad.mundo.fisicas()
+	for i in mini(bots.size(), n_act):
+		var b: Dictionary = bots[i]; var p := Vector2(b.n.position.x, b.n.position.z); var d := 1e9
+		for f: Fisica in FF: d = minf(d, f.pos.distance_to(p))
+		if (d > R_TRAF or b.esp > 40.0 and d > 45.0) and not _lleva(i) and d > R_TRAF and not b.fuera: _aparta(i)
 
 func punto(c: int, s: float) -> Vector2:
 	var S: PackedFloat32Array = C[c].s; var P: PackedVector2Array = C[c].p
@@ -136,28 +171,28 @@ func activos(n: int) -> void:
 		else: ocup[b.c].erase(i); cajas[i].c = Vector2(9999, 9999); b.n.position = Vector3(9999, 0, 9999)
 
 func empaquetar() -> PackedByteArray:
-	var n := mini(bots.size(), n_act); var o := PackedByteArray(); o.resize(n * 9)
+	var n := mini(bots.size(), n_act); var o := PackedByteArray(); o.resize(n * 13)
 	for i in n:
-		var b: Dictionary = bots[i]; var k := i * 9; o.encode_u8(k, b.c); o.encode_u8(k + 1, b.sig); o.encode_u8(k + 2, b.sig2); o.encode_u8(k + 3, b.ant if b.ant >= 0 else 255); o.encode_u16(k + 4, int(clampf(b.s * 200.0, 0, 65535))); o.encode_u16(k + 6, int(b.v * 1000.0)); o.encode_u8(k + 8, int(b.freno) | (2 if b.gi == -1 else 0) | (4 if b.gi == 1 else 0) | (8 if b.susto > 0.0 else 0))
+		var b: Dictionary = bots[i]; var k := i * 13; o.encode_u16(k, b.c); o.encode_u16(k + 2, b.sig); o.encode_u16(k + 4, b.sig2); o.encode_u16(k + 6, b.ant if b.ant >= 0 else 65535); o.encode_u16(k + 8, int(clampf(b.s * 200.0, 0, 65535))); o.encode_u16(k + 10, int(b.v * 1000.0)); o.encode_u8(k + 12, int(b.freno) | (2 if b.gi == -1 else 0) | (4 if b.gi == 1 else 0) | (8 if b.susto > 0.0 else 0))
 	return o
 func recibir(o: PackedByteArray) -> void:
-	for i in mini(bots.size(), o.size() / 9):
-		var b: Dictionary = bots[i]; var k := i * 9; var c := o.decode_u8(k); var s := o.decode_u16(k + 4) / 200.0; var v := o.decode_u16(k + 6) / 1000.0; var l := o.decode_u8(k + 8)
+	for i in mini(bots.size(), o.size() / 13):
+		var b: Dictionary = bots[i]; var k := i * 13; var c := o.decode_u16(k); var s := o.decode_u16(k + 8) / 200.0; var v := o.decode_u16(k + 10) / 1000.0; var l := o.decode_u8(k + 12)
 		if c >= C.size(): continue
 		var err: float = s - b.s
 		if c != b.c:
 			# mismo sitio visto desde el carril anterior o el siguiente
 			err = C[b.c].l - b.s + s if c == b.sig else (-(C[c].l - s) - b.s if c == b.ant else 99.0)
 			ocup[b.c].erase(i); ocup[c].append(i); b.s = s - err; b.c = c
-			if b.s < 0.0 and o.decode_u8(k + 3) == 255: b.s = 0.0
+			if b.s < 0.0 and o.decode_u16(k + 6) == 65535: b.s = 0.0
 		if absf(err) > 7.0: b.s = s; err = 0.0
-		b.ant = o.decode_u8(k + 3) if o.decode_u8(k + 3) < C.size() else -1; b.sig = o.decode_u8(k + 1); b.sig2 = o.decode_u8(k + 2); b.a = clampf((v - b.v) * 4.0, -8.0, 3.0); b.v = v; b.err = err; b.freno = float(l & 1); b.gi = -1 if l & 2 else (1 if l & 4 else 0); b.susto = 1.0 if l & 8 else 0.0
+		b.ant = o.decode_u16(k + 6) if o.decode_u16(k + 6) < C.size() else -1; b.sig = o.decode_u16(k + 2); b.sig2 = o.decode_u16(k + 4); b.a = clampf((v - b.v) * 4.0, -8.0, 3.0); b.v = v; b.err = err; b.freno = float(l & 1); b.gi = -1 if l & 2 else (1 if l & 4 else 0); b.susto = 1.0 if l & 8 else 0.0
 
 func _physics_process(dt: float) -> void:
 	_tic += 1
 	for i in bots.size():
 		var b: Dictionary = bots[i]
-		if i >= n_act: continue
+		if i >= n_act or b.get("fuera", false): continue
 		if dirigido:
 			var e: float = b.get("err", 0.0) * minf(1.0, dt * 6.0); b.err = b.get("err", 0.0) - e; b.s += b.v * dt + e
 			while b.s > C[b.c].l and b.sig >= 0: ocup[b.c].erase(i); b.s -= C[b.c].l; b.ant = b.c; b.c = b.sig; b.sig = b.sig2; b.sig2 = _otro(b.sig); ocup[b.c].append(i)
@@ -273,6 +308,7 @@ func _paso(i: int, b: Dictionary, linea: float) -> bool:
 		var e := ciudad.estado("%d,%d" % [c.sem[0], c.sem[1]], int(c.fase))
 		if e == 0: return false
 		if e == 1 and b.v * b.v / (2.0 * 3.2) < linea: return false
+	if x.t == "cruce" and x.conf.is_empty() and not c.has("sem"): return true
 	# no bloquear el cruce si la salida está llena
 	var sal: int = b.sig2 if x.t == "cruce" else -1
 	if sal >= 0:
@@ -352,7 +388,7 @@ func _poner(b: Dictionary, dt: float) -> void:
 	if d.length() < 0.1: return
 	d = d.normalized(); var y := atan2(-d.x, -d.y); var gy := wrapf(y - b.yaw, -PI, PI); b.yaw = y
 	var m: Vector2 = (p0 + p1) * 0.5 - d * b.des; var n: Node3D = b.n; var h0 := 0.0; var cu := 0.0
-	if ciudad.campo: var a0 := ciudad.alto(p0); var a1 := ciudad.alto(p1); h0 = (a0 + a1) * 0.5 - (a1 - a0) / maxf(p0.distance_to(p1), 0.1) * b.des; cu = atan2(a1 - a0, b.ej * 2.0)
+	if ciudad.campo or ciudad.grande: var a0 := _alt(b, p0, -b.ej + b.des); var a1 := _alt(b, p1, b.ej + b.des); h0 = (a0 + a1) * 0.5 - (a1 - a0) / maxf(p0.distance_to(p1), 0.1) * b.des; cu = atan2(a1 - a0, b.ej * 2.0)
 	var cab := clampf(-b.a * 0.004, -0.02, 0.03); b.cab = lerpf(b.get("cab", 0.0), cab, minf(1.0, dt * 5.0))
 	if b.k == "scooter": b.lad = lerpf(b.get("lad", 0.0), clampf(gy / maxf(dt, 0.001) * b.v / 9.8, -0.55, 0.55), minf(1.0, dt * 5.0))      # la moto se tumba en las curvas
 	n.transform = Transform3D(Basis(Vector3.UP, y) * Basis(Vector3.BACK, b.get("lad", 0.0)) * Basis(Vector3.RIGHT, cu - b.cab), Vector3(m.x, h0, m.y))
@@ -368,6 +404,12 @@ func _poner(b: Dictionary, dt: float) -> void:
 		b.fr = b.freno
 		for q: MeshInstance3D in b.carr: q.set_instance_shader_parameter("freno", b.freno)
 	b.rv = lerpf(b.rv, _vueltas(b.v), 0.12); b.aud.pitch_scale = clampf(b.rv * b.mr, 0.3, 3.0); b.aud.volume_db = -14.0 + b.v * 0.35 + clampf(b.a, 0.0, 2.0) * 2.0
+
+## altura de la calzada; en los puentes, la del tablero
+func _alt(b: Dictionary, p: Vector2, x: float) -> float:
+	var h := ciudad.alto(p); var c: Dictionary = C[b.c]
+	if not c.has("z"): return h
+	var S: PackedFloat32Array = c.s; var s := clampf(b.s + x, 0.0, c.l); var i := clampi(S.bsearch(s), 1, S.size() - 1); return maxf(h, lerpf(c.z[i - 1], c.z[i], (s - S[i - 1]) / maxf(0.001, S[i] - S[i - 1])))
 
 func golpeado(i: int) -> void:
 	var b: Dictionary = bots[i]

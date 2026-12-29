@@ -4,6 +4,7 @@ extends Node3D
 var mundo: Node3D
 var base := "ciudad"             # "ciudad" o "campo" (carretera con cuestas)
 var campo := false
+var grande := false            # mapa por trozos: el tráfico y la gente se reciclan cerca del jugador
 var d: Dictionary = {}
 var trafico: Trafico; var gente: Gente
 var plazas: Array = []
@@ -54,20 +55,27 @@ func de_noche(n: float) -> void:
 
 # ------------------------------------------------------------------ semáforos
 func _semaforos() -> void:
-	var negro := StandardMaterial3D.new(); negro.albedo_color = Color(0.03, 0.035, 0.03); negro.roughness = 0.5
-	var gris := StandardMaterial3D.new(); gris.albedo_color = Color(0.36, 0.38, 0.36); gris.roughness = 0.45; gris.metallic = 0.4
 	for s: Array in d.semaforos:
 		var k := "%d,%d" % [s[4], s[5]]; var fase := int(s[3])
 		if not luces.has(k): luces[k] = [_tres(), _tres()]
-		var n := Node3D.new(); n.position = Vector3(s[0], 0.14, -s[1]); n.rotation.y = s[2] - PI / 2 + PI; add_child(n)     # mira hacia el coche que llega
+		poste(s, luces[k][fase], 0.14)
+
+var _negro: StandardMaterial3D; var _gris: StandardMaterial3D
+func poste(s: Array, L: Array, y: float) -> Node3D:
+	if _negro == null: _negro = StandardMaterial3D.new(); _negro.albedo_color = Color(0.03, 0.035, 0.03); _negro.roughness = 0.5; _gris = StandardMaterial3D.new(); _gris.albedo_color = Color(0.36, 0.38, 0.36); _gris.roughness = 0.45; _gris.metallic = 0.4
+	var negro := _negro; var gris := _gris
+	if true:
+		var n := Node3D.new(); n.position = Vector3(s[0], y, -s[1]); n.rotation.y = s[2] - PI / 2 + PI; add_child(n)     # mira hacia el coche que llega
 		var add := func(me: Mesh, p: Vector3, m: Material) -> MeshInstance3D: var q := MeshInstance3D.new(); q.mesh = me; q.position = p; q.material_override = m; q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.add_child(q); return q
 		var c := CylinderMesh.new(); c.top_radius = 0.05; c.bottom_radius = 0.065; c.height = 3.4; c.radial_segments = 10; c.rings = 1; add.call(c, Vector3(0, 1.7, 0), gris)
 		for alto in [[2.95, 1.0], [1.55, 0.42]]:            # cabeza grande y repetidor a la altura del coche
 			var e: float = alto[1]; var b := BoxMesh.new(); b.size = Vector3(0.30, 0.86, 0.20) * e; add.call(b, Vector3(0, alto[0], 0.10 * e + 0.05), negro)
 			for i in 3:
 				var l := CylinderMesh.new(); l.top_radius = 0.10 * e; l.bottom_radius = 0.10 * e; l.height = 0.012; l.radial_segments = 18; l.rings = 1
-				var q: MeshInstance3D = add.call(l, Vector3(0, alto[0] + (0.27 - i * 0.27) * e, 0.205 * e + 0.05), luces[k][fase][i]); q.rotation.x = PI / 2
+				var q: MeshInstance3D = add.call(l, Vector3(0, alto[0] + (0.27 - i * 0.27) * e, 0.205 * e + 0.05), L[i]); q.rotation.x = PI / 2
 				var v := BoxMesh.new(); v.size = Vector3(0.24, 0.012, 0.16) * e; add.call(v, Vector3(0, alto[0] + (0.385 - i * 0.27) * e, 0.27 * e + 0.05), negro)
+		return n
+	return null
 
 func _tres() -> Array:
 	var r := []

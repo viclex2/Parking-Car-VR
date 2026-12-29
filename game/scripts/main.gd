@@ -4,7 +4,7 @@ extends Node3D
 const MODELOS := {"compacto": [3.72, 1.52], "cupe": [4.24, 1.61], "hatch": [4.00, 1.62], "monovolumen": [4.75, 1.74], "todoterreno": [4.15, 1.87], "pickup": [5.05, 1.73], "sedan": [4.36, 1.65], "suv": [4.75, 1.83], "familiar": [4.38, 1.66], "autobus": [9.60, 2.14], "ambulancia": [5.90, 2.05], "reparto": [5.20, 1.85], "scooter": [1.80, 0.66], "taxi": [4.60, 1.65]}
 const MODELOS_ALTO := {"compacto": 1.50, "cupe": 1.28, "hatch": 1.37, "monovolumen": 1.82, "todoterreno": 1.65, "pickup": 1.66, "sedan": 1.34, "suv": 1.78, "familiar": 1.38, "autobus": 2.43, "ambulancia": 2.20, "reparto": 1.93, "taxi": 1.36, "scooter": 1.10}
 const COLORES := [[Color(0.78, 0.78, 0.77), 0.0, 6], [Color(0.42, 0.43, 0.45), 0.6, 5], [Color(0.022, 0.023, 0.026), 0.35, 4], [Color(0.16, 0.17, 0.185), 0.6, 4], [Color(0.40, 0.012, 0.012), 0.25, 3], [Color(0.015, 0.06, 0.22), 0.5, 3], [Color(0.03, 0.16, 0.36), 0.5, 1], [Color(0.30, 0.25, 0.18), 0.5, 1], [Color(0.02, 0.10, 0.06), 0.4, 1], [Color(0.55, 0.13, 0.015), 0.4, 1]]
-const LUGARES := ["Súper", "Calle", "Garaje", "Avenida", "Mercado", "Parque", "Descanso", "Mirador"]
+const LUGARES := ["Súper", "Calle", "Garaje", "Avenida", "Mercado", "Parque", "Descanso", "Mirador", "Belicena", "Centro", "Albaicín", "Alhambra", "Estación", "Zaidín", "La Chana", "Cármenes", "Norte"]
 const CALLES := [[Vector2(-1.85 + 60.0, 45.0), 0.0], [Vector2(0.0, 101.0), 0.0], [Vector2(-120.0, 1.85), -PI / 2], [Vector2(-60.0, 118.0), 0.0], [Vector2(251.0, 292.0), 0.0]]
 const SALIDAS := [[Vector2(-24, 21.6), -PI / 2, 0.0], [Vector2(-52, 33.6), -PI / 2, 0.0], [Vector2(-38.9, -33.5), 0.0, -3.28]]
 const CARPETA := "user://ajustes.cfg"
@@ -144,6 +144,7 @@ func _cielo() -> void:
 var cielo_mat: ShaderMaterial; var cielo_ciudad: Sky; var cielo_campo: Sky
 ## cada mapa exterior tiene su cielo: calles alrededor en la ciudad, nubes y horizonte limpio en la carretera
 func _escenario(campo: bool) -> void:
+	(cabeza if vr else cam).far = (1500.0 if not (ciudad and ciudad.grande) else ciudad.R_VER * 1.35) if campo else 420.0
 	if campo == campo_puesto: return
 	campo_puesto = campo
 	if cielo_campo == null:
@@ -151,7 +152,6 @@ func _escenario(campo: bool) -> void:
 	cielo_ext = cielo_campo if campo else cielo_ciudad
 	cielo_mat.set_shader_parameter("pano", load("res://assets/cielo_campo.hdr" if campo else "res://assets/cielo.hdr")); cielo_mat.set_shader_parameter("mitad", 1.0 if campo else 0.0)
 	orientar_sol(Vector3(0.612, 0.742, 0.275) if campo else (Basis(Vector3.UP, deg_to_rad(100.0)) * Vector3(-0.355, 0.798, 0.487)).normalized())
-	(cabeza if vr else cam).far = 1500.0 if campo else 420.0
 	tiempo.aplicar()
 
 func orientar_sol(dir: Vector3) -> void:
@@ -366,13 +366,16 @@ func _vestir(n: Node3D, k: String, cc: Color, capa: int, sombra: bool) -> void:
 	if sombra:
 		var x := MeshInstance3D.new(); x.mesh = mallas[k]["somb"]; x.layers = capa; x.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; x.visibility_range_end = Equipo.lejos(50.0); n.add_child(x)
 
+## qué mapa es cada lugar: 0 aparcamientos, 1 ciudad, 2 carretera, 3 Granada
+func grupo(i: int) -> int: return 0 if i < 3 else (1 if i < 6 else (2 if i < 8 else 3))
+
 func ir_a(i: int) -> void:
 	## 0-2 aparcamientos (súper, calle, garaje), 3-5 ciudad (avenida, aparcamiento, junto al parque)
 	if i == 2 and coche.auto == "camion": coche.avisar("El camión no cabe en el garaje", 6.0); i = 0
 	var c := i >= 3
-	var antes := ciudad if en_ciudad else null; var nom := "campo" if i >= 6 else "ciudad"
+	var antes := ciudad if en_ciudad else null; var nom: String = ["ciudad", "ciudad", "campo", "granada"][grupo(i)]
 	if c:
-		if not mapas.has(nom): var q := Ciudad.new(); q.mundo = self; q.base = nom; mapas[nom] = q; add_child(q); q.montar(); en_ciudad = true
+		if not mapas.has(nom): var q: Ciudad = Ciudad.new() if nom != "granada" else Granada.new(); q.mundo = self; q.base = nom; mapas[nom] = q; add_child(q); q.montar(); en_ciudad = true
 		if antes and antes != mapas[nom]: antes.activar(false)
 		ciudad = mapas[nom]
 	var cambia: bool = c != en_ciudad or (c and (ciudad.coches_n.is_empty() or antes != ciudad))
@@ -381,7 +384,14 @@ func ir_a(i: int) -> void:
 	if ciudad: ciudad.activar(c)
 	tiempo.usar_mapa(nom if c else "parking"); _escenario(c and i >= 6)
 	coche.f.ciudad = c; coche.f.moviles = ciudad.trafico.cajas if c else []
-	if c:
+	if c and i >= 8:
+		var s: Array = Granada.SITIOS[i - 8]; var o := Vector2(s[1], -s[2]); coche.f.pos = o; ciudad._revisa(o, true); var mejor: Dictionary = {}; var md := 1e9; var L: Array = []
+		for z: Dictionary in ciudad.celdas.values(): L.append_array(z.d.pz)
+		for b: Dictionary in L:
+			var q: float = b.p.distance_to(o) + (0.0 if b.t == "linea" else 25.0)
+			if q < md: md = q; mejor = b
+		coche.f.colocar(mejor.p, mejor.yaw, mejor.h); cambia = true
+	elif c:
 		# sale aparcado en una plaza de verdad, sin estorbar al tráfico
 		var mejor: Dictionary = {}; var md := 1e9
 		for b: Dictionary in ciudad.plazas:
@@ -391,7 +401,7 @@ func ir_a(i: int) -> void:
 	else: var s: Array = SALIDAS[i]; coche.f.colocar(s[0], s[1], s[2])
 	if cambia: barajar()
 	elif c: ciudad.trafico.repartir()
-	coche.avisar(["Aparcamiento del súper: batería y espiga", "Calle: aparcar en línea", "Garaje subterráneo", "Ciudad: conduce a tu aire", "Ciudad: aparcamiento del mercado", "Ciudad: junto al parque", "Carretera: área de descanso. Sal y mete hasta quinta", "Carretera: mirador, con una cuesta del 10 % para practicar"][i], 5.0)
+	coche.avisar((["Aparcamiento del súper: batería y espiga", "Calle: aparcar en línea", "Garaje subterráneo", "Ciudad: conduce a tu aire", "Ciudad: aparcamiento del mercado", "Ciudad: junto al parque", "Carretera: área de descanso. Sal y mete hasta quinta", "Carretera: mirador, con una cuesta del 10 % para practicar"][i]) if i < 8 else "Granada: " + LUGARES[i], 5.0)
 	t_apar = 0.0; apar_antes = true; coche.reset_physics_interpolation()
 
 ## barra de altura en la boca del garaje: el camión no pasa
@@ -403,14 +413,14 @@ func _galibo() -> void:
 func recolocar() -> void:
 	if escuela.estado == "haciendo": escuela.reiniciar()
 	elif red.modo > 0: plaza_libre()
-	else: ir_a(ultima)
+	else: ir_a(8 if grupo(ultima) == 3 else ultima); guardar()              # en Granada se reaparece siempre en Belicena
 
 ## cambia de mapa enseñando antes el aviso (la ciudad tarda un momento la primera vez)
 func pedir_ir(i: int, orden := false) -> void:
 	if not orden and not puedo_mandar(): return
 	if escuela and not orden and escuela.estado != "": escuela.parar()
-	if i >= 3 and not mapas.has("campo" if i >= 6 else "ciudad"):
-		coche.avisar("Cargando la carretera…" if i >= 6 else "Cargando la ciudad…", 20.0)
+	if i >= 3 and (i >= 8 or not mapas.has("campo" if i >= 6 else "ciudad")):
+		coche.avisar("Cargando Granada…" if i >= 8 else ("Cargando la carretera…" if i >= 6 else "Cargando la ciudad…"), 20.0)
 		for j in 12: await get_tree().process_frame
 	ir_a(i); guardar()
 	if red.modo == 1: red.mapa_cambia()
@@ -494,7 +504,7 @@ func cargar() -> void:
 	var c := ConfigFile.new()
 	if c.load(CARPETA) != OK: return
 	_con_ajustes = true
-	calidad = c.get_value("a", "calidad", 1); coche.espejos.poner_calidad(c.get_value("a", "espejos", 2)); coche.f.modo = c.get_value("a", "modo", 1); asientos = c.get_value("a", "asientos", {"kamiq": c.get_value("a", "asiento2", Vector3.ZERO)}); ultima = clampi(c.get_value("a", "mapa", 0), 0, 7)
+	calidad = c.get_value("a", "calidad", 1); coche.espejos.poner_calidad(c.get_value("a", "espejos", 2)); coche.f.modo = c.get_value("a", "modo", 1); asientos = c.get_value("a", "asientos", {"kamiq": c.get_value("a", "asiento2", Vector3.ZERO)}); ultima = clampi(c.get_value("a", "mapa", 0), 0, 16)
 	coche.ver_camara = c.get_value("a", "camara", true); coche.montar(c.get_value("a", "auto", "kamiq")); coche.pantalla.asiento = asientos.get(coche.auto, Vector3.ZERO)
 	if vr: origen.position = coche.OJO + coche.pantalla.asiento
 	else: cam.position = coche.OJO + coche.pantalla.asiento

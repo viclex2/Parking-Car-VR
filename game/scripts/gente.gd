@@ -64,6 +64,12 @@ func preparar() -> void:
 		for q in [c.a, c.b]: var a: Dictionary = A[int(q[0])]; var s: float = a.s[int(q[1])]; e.append([int(q[0]), s]); a.x.append([s, i, e.size() - 1])
 		X.append({"c": Vector2(c.c[0], -c.c[1]), "d": Vector2(c.d[0], -c.d[1]), "e": e, "sem": c.sem, "pisan": 0, "piden": 0, "vias": []})
 	if A.is_empty(): return
+	if ciudad.grande:
+		for a in A.size():
+			for j in A[a].p.size() - 1:
+				var k := Vector2i((A[a].p[j] / 40.0).floor())
+				if not _idx.has(k): _idx[k] = []
+				_idx[k].append([a, A[a].s[j]])
 	var L := nombres(); var lt := 0.0; for a in A: lt += a.l
 	for i in N:
 		var g := persona(L[i % L.size()]); var n := Node3D.new(); add_child(n); var ms := []
@@ -73,6 +79,25 @@ func preparar() -> void:
 		var r := randf() * lt; var a := 0
 		while r > A[a].l and a < A.size() - 1: r -= A[a].l; a += 1
 		P.append({"n": n, "m": ms, "a": a, "s": r, "dir": 1.0 if randf() < 0.5 else -1.0, "v": randf_range(1.05, 1.5), "va": 0.0, "paso": g.paso * es, "fase": randf(), "t": randf(), "lado": randf_range(-0.35, 0.35), "x": -1, "xe": 0, "xs": 0.0, "xl": 0.0, "esp": 0.0, "pausa": 0.0, "salta": 0.0, "ult": -1, "yaw": 0.0, "p": Vector2.ZERO, "pide": false, "aviso": 0.0})
+
+# ------------------------------------------------------------------ mapas grandes: la gente va siempre alrededor de quien conduce
+var _idx: Dictionary = {}; var R_GEN := 95.0 if Equipo.movil else 150.0
+func _lleva(i: int, cerca := false) -> void:
+	var q: Dictionary = P[i]; var FF: Array = ciudad.mundo.fisicas(); var yo: Vector2 = FF[randi() % FF.size()].pos
+	for vez in 20:
+		var o := yo + Vector2.from_angle(randf() * TAU) * randf_range(12.0 if cerca else R_GEN * 0.5, R_GEN * 0.9); var L: Array = _idx.get(Vector2i((o / 40.0).floor()), [])
+		if L.is_empty(): continue
+		var e: Array = L.pick_random()
+		if q.x >= 0: X[q.x].piden -= 1 if q.pide else 0; X[q.x].pisan -= 0 if q.pide else 1
+		q.x = -1; q.pide = false; q.ult = -1; q.a = e[0]; q.s = fposmod(e[1] + randf_range(-8.0, 8.0), A[e[0]].l); q.salta = 0.0; q.p = _en(A[q.a], q.s); q.erase("y"); q.n.position = Vector3(q.p.x, ciudad.alto(q.p) + 0.12, q.p.y); return
+func repartir() -> void: for i in mini(P.size(), n_act): _lleva(i, true)
+func reciclar() -> void:
+	if dirigida: return
+	var FF: Array = ciudad.mundo.fisicas()
+	for i in mini(P.size(), n_act):
+		var d := 1e9
+		for f: Fisica in FF: d = minf(d, f.pos.distance_to(P[i].p))
+		if d > R_GEN: _lleva(i)
 
 func _en(a: Dictionary, s: float) -> Vector2:
 	s = fposmod(s, a.l); var S: PackedFloat32Array = a.s; var i := clampi(S.bsearch(s), 1, S.size() - 1); return (a.p[i - 1] as Vector2).lerp(a.p[i], (s - S[i - 1]) / maxf(0.001, S[i] - S[i - 1]))
@@ -100,11 +125,11 @@ func activos(n: int) -> void:
 			var q: Dictionary = P[i]
 			if q.x >= 0: X[q.x].piden -= 1 if q.pide else 0; X[q.x].pisan -= 0 if q.pide else 1; q.x = -1; q.pide = false
 func empaquetar() -> PackedByteArray:
-	var n := mini(P.size(), n_act); var o := PackedByteArray(); o.resize(n * 6)
-	for i in n: var q: Dictionary = P[i]; var k := i * 6; o.encode_s16(k, int(q.p.x * 100.0)); o.encode_s16(k + 2, int(q.p.y * 100.0)); o.encode_u8(k + 4, int(fposmod(q.yaw, TAU) / TAU * 255.0)); o.encode_u8(k + 5, int(clampf(q.va * 60.0, 0, 255)))
+	var n := mini(P.size(), n_act); var o := PackedByteArray(); o.resize(n * 10)
+	for i in n: var q: Dictionary = P[i]; var k := i * 10; o.encode_s32(k, int(q.p.x * 100.0)); o.encode_s32(k + 4, int(q.p.y * 100.0)); o.encode_u8(k + 8, int(fposmod(q.yaw, TAU) / TAU * 255.0)); o.encode_u8(k + 9, int(clampf(q.va * 60.0, 0, 255)))
 	return o
 func recibir(o: PackedByteArray) -> void:
-	for i in mini(P.size(), o.size() / 6): var q: Dictionary = P[i]; var k := i * 6; q.des = Vector2(o.decode_s16(k), o.decode_s16(k + 2)) / 100.0; q.des_y = o.decode_u8(k + 4) / 255.0 * TAU; q.des_v = o.decode_u8(k + 5) / 60.0
+	for i in mini(P.size(), o.size() / 10): var q: Dictionary = P[i]; var k := i * 10; q.des = Vector2(o.decode_s32(k), o.decode_s32(k + 4)) / 100.0; q.des_y = o.decode_u8(k + 8) / 255.0 * TAU; q.des_v = o.decode_u8(k + 9) / 60.0
 func _sigue(dt: float) -> void:
 	var ojo: Vector3 = ciudad.mundo.coche.position; var yo: Fisica = ciudad.mundo.coche.f
 	for i in mini(P.size(), n_act):
@@ -113,7 +138,7 @@ func _sigue(dt: float) -> void:
 		q.yaw = lerp_angle(q.yaw, q.des_y, minf(1.0, dt * 6.0)); q.va = lerpf(q.va, q.des_v, minf(1.0, dt * 6.0)); q.des += Vector2(-sin(q.des_y), -cos(q.des_y)) * q.des_v * dt; q.p = q.des if q.p.distance_to(q.des) > 4.0 else (q.p as Vector2).lerp(q.des, minf(1.0, dt * 5.0)); _coloca(q, q.p, dt, ojo, yo)
 
 func _coloca(q: Dictionary, pos: Vector2, dt: float, ojo: Vector3, yo: Fisica) -> void:
-	var n: Node3D = q.n; var d2 := Vector2(ojo.x, ojo.z).distance_squared_to(pos); var y := yo.suelo(pos) if d2 < 3600.0 and yo.ciudad else 0.14; q.y = lerpf(q.get("y", y), y, minf(1.0, dt * 9.0)); var es := n.scale.x
+	var n: Node3D = q.n; var d2 := Vector2(ojo.x, ojo.z).distance_squared_to(pos); var y := yo.suelo(pos) if d2 < 3600.0 and yo.ciudad else (0.14 if not ciudad.grande else ciudad.alto(pos) + 0.12); q.y = lerpf(q.get("y", y), y, minf(1.0, dt * 9.0)); var es := n.scale.x
 	n.transform = Transform3D(Basis(Vector3.UP, q.yaw).scaled(Vector3.ONE * es), Vector3(pos.x, q.y, pos.y))
 	q.fase = fposmod(q.fase + q.va * dt / q.paso, 1.0); q.t = fposmod(q.t + dt / 6.0, 1.0); var an := smoothstep(0.08, 0.5, q.va)
 	for m: MeshInstance3D in q.m: m.set_instance_shader_parameter("fase", q.fase); m.set_instance_shader_parameter("andar", an); m.set_instance_shader_parameter("t_quieto", q.t)

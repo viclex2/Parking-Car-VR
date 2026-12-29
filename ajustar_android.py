@@ -22,7 +22,7 @@ for f in glob.glob(P+'/**/*.import',recursive=True):
     w,h=medida(o)
     if max(w,h)<512 or '/tex/auto_' in o or 'icono' in o: continue
     s=re.sub(r'compress/mode=\d','compress/mode=2',s); s=re.sub(r'mipmaps/generate=\w+','mipmaps/generate=true',s)
-    if max(w,h)>1024 and 'rotulos' not in o: s=re.sub(r'process/size_limit=\d+','process/size_limit=1024',s)
+    if max(w,h)>1024 and 'rotulos' not in o: s=re.sub(r'process/size_limit=\d+','process/size_limit='+('4096' if 'granada_luz' in o else '1024'),s)
     if re.search(r'_(nor|nor_gl_1k|n|normal|hands_normal)\.(jpg|png)$',o) or 'normal' in o: s=re.sub(r'compress/normal_map=\d','compress/normal_map=1',s)
     open(f,'w').write(s); n+=1
 print('texturas ajustadas',n)

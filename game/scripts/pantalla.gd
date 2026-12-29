@@ -75,7 +75,14 @@ func _mapa() -> void:
 	if urb:
 		draw_rect(R, Color(0.055, 0.075, 0.070))
 		var lim := Rect2(c - Vector2(300, 329) / k, Vector2(600, 658) / k)
-		for x: Dictionary in mundo.ciudad.trafico.C:
+		var vias: Array = mundo.ciudad.trafico.C
+		if mundo.ciudad.grande:
+			var N := {}; vias = []
+			for i: int in mundo.ciudad.vias_cerca(c, 470.0 / k):
+				N[i] = true
+				for j: int in mundo.ciudad.trafico.C[i].sig: N[j] = true
+			for i: int in N: vias.append(mundo.ciudad.trafico.C[i])
+		for x: Dictionary in vias:
 			if not lim.intersects(x.caja): continue
 			for i in range(1, x.p.size()): _tramo(R, o + (x.p[i - 1] - c) * k, o + (x.p[i] - c) * k, Color(0.24, 0.27, 0.32), 3.9 * k)
 		for s: Array in mundo.ciudad.d.semaforos:
@@ -105,13 +112,13 @@ func _mapa() -> void:
 	var fy := coche.f.adelante()
 	draw_set_transform(o, atan2(fy.y, fy.x), Vector2.ONE)
 	draw_colored_polygon(PackedVector2Array([Vector2(19, 0), Vector2(-14, 11), Vector2(-14, -11)]), Color(1, 0.45, 0.08)); draw_set_transform(Vector2.ZERO)
-	draw_rect(Rect2(R.position, Vector2(R.size.x, 46)), Color(0.02, 0.03, 0.04, 0.8)); _t(R.position + Vector2(14, 33), (("Carretera" if mundo.ciudad.campo else "Ciudad") if urb else ("Garaje" if gar else "Exterior")) + "  ·  huecos libres en verde", 25)
-	for q in [["Aparcamientos", 40, [0, 1, 2]], ["Ciudad con tráfico", 194, [3, 4, 5]], ["Carretera con cuestas", 348, [6, 7]]]:
-		_t(Vector2(872, q[1]), q[0], 24, GRIS)
-		for i in q[2].size(): _b(Rect2(868 + (i % 2) * 140, q[1] + 10 + (i / 2) * 60, 134, 54), mundo.LUGARES[q[2][i]], mundo.pedir_ir.bind(q[2][i]), mundo.ultima == q[2][i], 22)
-	_t(Vector2(872, 444), "Huecos", 24, GRIS)
-	for i in 3: _b(Rect2(868 + i * 94, 454, 88, 54), ["Fácil", "Medio", "Lleno"][i], mundo.poner_huecos.bind([0.6, 0.82, 0.94][i]), is_equal_approx(mundo.ocupacion, [0.6, 0.82, 0.94][i]), 22)
-	_b(Rect2(868, 526, 134, 60), "Cambiar", mundo.cambiar_plazas, false, 23); _b(Rect2(1010, 526, 134, 60), "Recolocar", mundo.recolocar, false, 23)
+	draw_rect(Rect2(R.position, Vector2(R.size.x, 46)), Color(0.02, 0.03, 0.04, 0.8)); _t(R.position + Vector2(14, 33), (("Granada" if mundo.ciudad.grande else ("Carretera" if mundo.ciudad.campo else "Ciudad")) if urb else ("Garaje" if gar else "Exterior")) + ("  ·  huecos libres en verde" if not (urb and mundo.ciudad.grande) else "  ·  © OpenStreetMap, IGN"), 25)
+	for q in [["Aparcamientos", 34, [0, 1, 2], 3, 88], ["Ciudad con tráfico", 112, [3, 4, 5], 3, 88], ["Carretera con cuestas", 190, [6, 7], 2, 134], ["Granada", 268, [8, 9, 10, 11, 12, 13, 14, 15, 16], 2, 134]]:
+		_t(Vector2(872, q[1]), q[0], 22, GRIS)
+		for i in q[2].size(): _b(Rect2(868 + (i % q[3]) * (q[4] + 6), q[1] + 8 + (i / q[3]) * (46 if q[2].size() < 9 else 38), q[4], 42 if q[2].size() < 9 else 34), mundo.LUGARES[q[2][i]], mundo.pedir_ir.bind(q[2][i]), mundo.ultima == q[2][i], 20)
+	_t(Vector2(872, 486), "Huecos", 22, GRIS)
+	for i in 3: _b(Rect2(868 + i * 94, 494, 88, 44), ["Fácil", "Medio", "Lleno"][i], mundo.poner_huecos.bind([0.6, 0.82, 0.94][i]), is_equal_approx(mundo.ocupacion, [0.6, 0.82, 0.94][i]), 20)
+	_b(Rect2(868, 548, 134, 50), "Cambiar", mundo.cambiar_plazas, false, 23); _b(Rect2(1008, 548, 134, 50), "Recolocar", mundo.recolocar, false, 23)
 
 var _zoom := 8.6
 func _tramo(R: Rect2, a: Vector2, b: Vector2, c: Color, w: float) -> void:

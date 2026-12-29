@@ -4,12 +4,13 @@ global uniform float nublado;        // 1 = cielo cubierto, sin sol
 global uniform float mojado;         // 0 seco, 1 empapado
 global uniform float lluvia;         // 1 = está lloviendo
 global uniform sampler2D farolas : filter_linear, repeat_disable;   // luz de farolas y escaparates sobre el suelo
+global uniform float base_suelo;     // altura del suelo por donde se va (mapas con cuestas)
 global uniform vec4 caja_farolas;    // origen x,z y tamaño
 vec3 luz_farolas(vec3 w, vec3 n){
 	vec2 uv = (w.xz + n.xz * 1.3 - caja_farolas.xy) / caja_farolas.zw;
 	float l = textureLod(farolas, uv, 0.0).r; l *= l * 1.6;
 	float pared = 1.0 - clamp(n.y, 0.0, 1.0);
-	l *= mix(1.0, 0.75 * smoothstep(8.5, 3.6, w.y), pared);
+	l *= mix(1.0, 0.75 * smoothstep(8.5, 3.6, w.y - base_suelo), pared);
 	return vec3(1.0, 0.76, 0.47) * l * noche * 0.95;
 }
 float az(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }

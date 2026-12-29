@@ -1,0 +1,29 @@
+[remap]
+
+importer="2d_array_texture"
+type="CompressedTexture2DArray"
+uid="uid://jsq6m65o1bbq"
+path.s3tc="res://.godot/imported/gr_pila_nor.png-68a0211cce9291718b88bd1db83d46d0.s3tc.ctexarray"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://tex/gr_pila_nor.png"
+dest_files=["res://.godot/imported/gr_pila_nor.png-68a0211cce9291718b88bd1db83d46d0.s3tc.ctexarray"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/channel_pack=1
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/horizontal=1
+slices/vertical=10
