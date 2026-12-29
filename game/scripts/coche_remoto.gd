@@ -4,7 +4,7 @@ extends Node3D
 var mundo: Node3D
 var f := Fisica.new(); var hay := false; var auto := ""
 var _p := Vector3.ZERO; var _y := 0.0; var _cab := 0.0; var _bal := 0.0; var _v := 0.0; var _dir := 0.0; var _rpm := 0.0; var _l := 0; var _edad := 0.0; var _giro := 0.0; var _yv := 0.0
-var _carr: Array = []; var _rue: Array = []; var _int: Array = [[], []]; var _haz: MeshInstance3D; var _txt: Label3D; var _mot: AudioStreamPlayer3D; var _pito: AudioStreamPlayer3D
+var _carr: Array = []; var _rue: Array = []; var _int: Array = [[], []]; var _haz: MeshInstance3D; var _txt: Label3D; var _mot: AudioStreamPlayer3D; var _mot_r := 1000.0; var _pito: AudioStreamPlayer3D
 static var _mat: ShaderMaterial; static var _vid: StandardMaterial3D
 
 func rotulo(n: String) -> void:
@@ -34,14 +34,14 @@ func vestir(n: String, col: Color) -> void:
 		for i in 4: var x := _pieza(es, Vector3(fi.inter[i][0], fi.inter[i][1], fi.inter[i][2]), 0.0, 90.0, false); x.visible = false; _int[0 if fi.inter[i][0] < 0.0 else 1].append(x)
 		_haz = MeshInstance3D.new(); var pl := PlaneMesh.new(); pl.size = Vector2(6.0, 12.0); var mh := ShaderMaterial.new(); mh.shader = Equipo.sh("halo"); mh.set_shader_parameter("suelo", 1.0); mh.set_shader_parameter("color", Vector3(0.34, 0.31, 0.25)); pl.material = mh; _haz.mesh = pl; _haz.position = Vector3(0, 0.03, -f.LARGO_DEL - 5.6); _haz.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; _haz.visible = false; add_child(_haz)
 		var som := MeshInstance3D.new(); som.mesh = mundo.mancha; som.scale = Vector3(2.6, 1, 5.3); som.position.y = 0.012; som.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(som)
-		_mot = _sonido("motor_%s_bajo" % auto, 3.5, 60.0); _pito = _sonido("claxon", 9.0, 90.0); _mot.volume_db = -80.0; _mot.play()
+		var mo := Motores.cerca(auto, 1500.0); _mot_r = float(mo[0]); _mot = _sonido(mo[1], 3.5, 60.0); _pito = _sonido("claxon", 9.0, 90.0); _mot.volume_db = -80.0; _mot.play()
 	for x: MeshInstance3D in _carr: x.set_instance_shader_parameter("pintura", cc)
 	visible = hay
 
 func _pieza(m: Mesh, p: Vector3, a: float, b: float, _s: bool) -> MeshInstance3D:
 	var x := MeshInstance3D.new(); x.mesh = m; x.position = p; x.visibility_range_begin = a; x.visibility_range_end = b; x.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; x.layers = 3; add_child(x); return x
 func _sonido(n: String, u: float, d: float) -> AudioStreamPlayer3D:
-	var w: AudioStreamWAV = (load("res://sonidos/%s.wav" % n) as AudioStreamWAV).duplicate(); w.loop_mode = AudioStreamWAV.LOOP_FORWARD; w.loop_end = w.data.size() / 2
+	var w: AudioStreamWAV = Motores.bucle(n)
 	var a := AudioStreamPlayer3D.new(); a.stream = w; a.unit_size = u; a.max_distance = d; a.position.y = 0.7; add_child(a); return a
 
 func recibe(b: PackedByteArray) -> void:
@@ -65,6 +65,6 @@ func mover(dt: float) -> void:
 	for x: MeshInstance3D in _carr: x.set_instance_shader_parameter("freno", 1.0 if _l & 4 else 0.0); x.set_instance_shader_parameter("faros", 1.0 if (_l & 3) == 2 else 0.0)
 	for x: Node3D in _int[0]: x.visible = _l & 8 != 0
 	for x: Node3D in _int[1]: x.visible = _l & 16 != 0
-	_haz.visible = (_l & 3) == 2; _mot.volume_db = -11.0 if _l & 128 else -80.0; _mot.pitch_scale = clampf(_rpm / 1000.0, 0.3, 4.0)
+	_haz.visible = (_l & 3) == 2; _mot.volume_db = -11.0 if _l & 128 else -80.0; _mot.pitch_scale = clampf(_rpm / _mot_r, 0.3, 4.0)
 	if _l & 32 and not _pito.playing: _pito.play()
 	elif not _l & 32 and _pito.playing: _pito.stop()

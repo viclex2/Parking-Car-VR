@@ -60,7 +60,7 @@ func _ready() -> void:
 	poner_calidad(calidad); coche.pintar(color); tiempo.poner(tiempo.hora, tiempo.clima)
 	if ciudad == null and OS.get_cmdline_user_args().is_empty(): for r in ["assets/ciudad.glb", "tex/pila_diff.png", "tex/pila_nor.png", "tex/pila_arm.png", "tex/rotulos.png"]: ResourceLoader.load_threaded_request("res://" + r); _previas.append("res://" + r)
 	for n in ["ciudad", "garaje"]:
-		var w: AudioStreamWAV = (load("res://sonidos/%s.wav" % n) as AudioStreamWAV).duplicate(); w.loop_mode = AudioStreamWAV.LOOP_FORWARD; w.loop_end = w.data.size() / 2
+		var w: AudioStreamWAV = Motores.bucle(n)
 		var p := AudioStreamPlayer.new(); p.stream = w; p.volume_db = -60; add_child(p); p.play(); amb.append(p)
 	if not vr and (Equipo.movil or DisplayServer.is_touchscreen_available()): _poner_tactil()
 	coche.avisar(["Arranca (botón naranja), pisa EMBR., mete 1ª, quita la P y suelta el embrague despacio", "Arranca (botón naranja), mete 1ª con la palanca y quita la P", "Arranca (botón naranja), pulsa D y quita la P"][coche.f.modo] if tactil else "Gira la llave para arrancar. ¡A aparcar!", 18.0 if tactil else 9.0)
@@ -453,9 +453,9 @@ func poner_calidad(q: int) -> void:
 	guardar()
 
 # ------------------------------------------------------------------ sin gafas: controles táctiles y vistas
-var tactil: Tactil; var vista := 0; var _yc := 0.0; var _notas: Dictionary = {}
+var tactil: Tactil; var _controles: Dictionary = {}; var vista := 0; var _yc := 0.0; var _notas: Dictionary = {}
 func _poner_tactil() -> void:
-	var cl := CanvasLayer.new(); cl.layer = 5; add_child(cl); tactil = Tactil.new(); tactil.mundo = self; tactil.coche = coche; cl.add_child(tactil)
+	var cl := CanvasLayer.new(); cl.layer = 5; add_child(cl); tactil = Tactil.new(); tactil.mundo = self; tactil.coche = coche; tactil.orden = _controles; cl.add_child(tactil)
 	if not _con_ajustes: coche.f.modo = Fisica.Modo.MANUAL; guardar()
 	coche.haptica = func(i: int, a: float, d: float): if i == 0 and a > 0.3 and OS.has_feature("mobile"): Input.vibrate_handheld(int(clampf(d * 1000.0, 15.0, 200.0)), clampf(a, 0.1, 1.0))
 
@@ -487,7 +487,7 @@ func guardar() -> void:
 	if pruebas or coche == null or usb == null: return
 	asientos[coche.auto] = coche.pantalla.asiento
 	var c := ConfigFile.new()
-	for d in [["calidad", calidad], ["espejos", coche.espejos.calidad], ["modo", coche.f.modo], ["asiento2", coche.pantalla.asiento], ["sensores", coche.ayuda_sensores], ["camara", coche.ver_camara], ["auto", coche.auto], ["mapa", ultima], ["asientos", asientos], ["color", color], ["ocupacion", ocupacion], ["grados", coche.grados_usb], ["volante", usb.cfg], ["tacto", coche.tacto], ["vuelve", coche.vuelve], ["hora", tiempo.hora], ["clima", tiempo.clima], ["notas", escuela.notas if escuela else _notas], ["inclinar", coche.inclinar]]: c.set_value("a", d[0], d[1])
+	for d in [["calidad", calidad], ["espejos", coche.espejos.calidad], ["modo", coche.f.modo], ["asiento2", coche.pantalla.asiento], ["sensores", coche.ayuda_sensores], ["camara", coche.ver_camara], ["auto", coche.auto], ["mapa", ultima], ["asientos", asientos], ["color", color], ["ocupacion", ocupacion], ["grados", coche.grados_usb], ["volante", usb.cfg], ["tacto", coche.tacto], ["vuelve", coche.vuelve], ["hora", tiempo.hora], ["clima", tiempo.clima], ["notas", escuela.notas if escuela else _notas], ["inclinar", coche.inclinar], ["controles", _controles if tactil == null else tactil.orden]]: c.set_value("a", d[0], d[1])
 	c.save(CARPETA)
 
 func cargar() -> void:
@@ -498,7 +498,7 @@ func cargar() -> void:
 	coche.ver_camara = c.get_value("a", "camara", true); coche.montar(c.get_value("a", "auto", "kamiq")); coche.pantalla.asiento = asientos.get(coche.auto, Vector3.ZERO)
 	if vr: origen.position = coche.OJO + coche.pantalla.asiento
 	else: cam.position = coche.OJO + coche.pantalla.asiento
-	_notas = c.get_value("a", "notas", {}); coche.inclinar = c.get_value("a", "inclinar", false); tiempo.hora = clampi(c.get_value("a", "hora", 0), 0, 2); tiempo.clima = clampi(c.get_value("a", "clima", 0), 0, 2)
+	_notas = c.get_value("a", "notas", {}); coche.inclinar = c.get_value("a", "inclinar", false); _controles = c.get_value("a", "controles", {}); tiempo.hora = clampi(c.get_value("a", "hora", 0), 0, 2); tiempo.clima = clampi(c.get_value("a", "clima", 0), 0, 2)
 	coche.ayuda_sensores = c.get_value("a", "sensores", true); color = c.get_value("a", "color", color); ocupacion = c.get_value("a", "ocupacion", 0.82); coche.grados_usb = c.get_value("a", "grados", 270.0); usb.cfg = c.get_value("a", "volante", {}); coche.poner_tacto(c.get_value("a", "tacto", 1)); coche.vuelve = c.get_value("a", "vuelve", true)
 
 # ------------------------------------------------------------------ bucle

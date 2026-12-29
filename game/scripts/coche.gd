@@ -268,23 +268,46 @@ func _poner_pantallas() -> void:
 				var s := ShaderMaterial.new(); s.shader = Equipo.sh("pantalla"); s.set_shader_parameter("imagen", d[2].get_texture()); mi.set_surface_override_material(i, s)
 
 func _sonidos() -> void:
-	var bucles := ["motor_bajo", "motor_alto", "rodar", "ventilador", "claxon", "elevalunas", "arranque", "chirrido"]
-	for n in ["motor_bajo", "motor_alto", "arranque", "calado", "tic", "tac", "boton", "trinquete", "marcha", "rascada", "golpe", "bordillo", "pitido", "pitido_del", "bien", "rodar", "ventilador", "claxon", "elevalunas", "limpia", "chirrido"]:
-		var w: AudioStreamWAV = load("res://sonidos/%s.wav" % n)
-		if n in bucles:
-			w = w.duplicate(); w.loop_mode = AudioStreamWAV.LOOP_FORWARD; w.loop_begin = 0; w.loop_end = w.data.size() / 2
+	var bucles := ["rodar", "ventilador", "claxon", "elevalunas", "arranque", "chirrido"]
+	for n in ["arranque", "calado", "tic", "tac", "boton", "trinquete", "marcha", "rascada", "golpe", "bordillo", "pitido", "pitido_del", "bien", "rodar", "ventilador", "claxon", "elevalunas", "limpia", "chirrido"]:
+		if n == "arranque": n = "arranque_gas"
+		var w: AudioStreamWAV = Motores.bucle(n) if n in bucles or n == "arranque_gas" else load("res://sonidos/%s.wav" % n)
+		if n == "arranque_gas": n = "arranque"
 		var p := AudioStreamPlayer.new(); p.stream = w; p.volume_db = -80.0 if n in bucles else 0.0; add_child(p); snd[n] = p
-		if n in ["motor_bajo", "motor_alto", "rodar", "ventilador"]: p.play()
+		if n in ["rodar", "ventilador"]: p.play()
 
 func suena(n: String, db := 0.0, tono := 1.0) -> void:
 	var p: AudioStreamPlayer = snd[n]; p.volume_db = db; p.pitch_scale = tono; p.play()
 
-## cada coche lleva su propio motor
+## cada coche lleva su propio motor: varias grabaciones reales a distintas revoluciones que se van cambiando
+var _capas := {"c": [], "s": []}; var _carga := 0.0; var _paso_bajo: AudioEffectLowPassFilter
 func _motor_propio() -> void:
-	for q in ["bajo", "alto"]:
-		var p: AudioStreamPlayer = snd.get("motor_" + q)
-		if p == null: continue
-		var w: AudioStreamWAV = (load("res://sonidos/motor_%s_%s.wav" % [auto, q]) as AudioStreamWAV).duplicate(); w.loop_mode = AudioStreamWAV.LOOP_FORWARD; w.loop_end = w.data.size() / 2; p.stream = w; p.play()
+	if AudioServer.get_bus_index("Motor") < 0:
+		AudioServer.add_bus(); var i := AudioServer.bus_count - 1; AudioServer.set_bus_name(i, "Motor"); AudioServer.set_bus_send(i, "Master"); AudioServer.add_bus_effect(i, AudioEffectLowPassFilter.new())
+	_paso_bajo = AudioServer.get_bus_effect(AudioServer.get_bus_index("Motor"), 0)
+	for q: String in _capas:
+		for p: AudioStreamPlayer in _capas[q]: p.queue_free()
+		_capas[q] = []
+		for l in Motores.TABLA[auto][q]:
+			var p := AudioStreamPlayer.new(); p.stream = Motores.bucle(l[1]); p.bus = "Motor"; p.volume_db = -80.0; add_child(p); _capas[q].append(p)
+	if snd.has("arranque"): (snd["arranque"] as AudioStreamPlayer).stream = Motores.bucle(Motores.ARRANQUE.get(auto, "arranque_gas"))
+
+func _suena_motor(dt: float, r: float, viva: bool, carga: float) -> void:
+	_carga = lerpf(_carga, carga, 1.0 - exp(-dt * 12.0)); var T: Dictionary = Motores.TABLA[auto]; var g := {"c": Motores.pesos(T.c, r), "s": Motores.pesos(T.s, r)}
+	var ks := 0.0                          # cuánto se oye la grabación "reteniendo"
+	if not T.s.is_empty(): ks = (1.0 - smoothstep(0.08, 0.40, _carga)) * smoothstep(0.62, 0.85, r / float(T.s[0][0]))
+	var vol: float = lerpf(-13.0, -3.5, _carga) + clampf((r - 900.0) / 4500.0, 0.0, 1.0) * 4.0 + ventana[0] * 2.0
+	for q: String in _capas:
+		var kq: float = sin(ks * PI / 2.0) if q == "s" else cos(ks * PI / 2.0)
+		for i in _capas[q].size():
+			var p: AudioStreamPlayer = _capas[q][i]; var v: float = g[q][i] * kq if viva else 0.0
+			if v < 0.004:
+				if p.playing: p.stop()
+				continue
+			p.volume_db = vol + linear_to_db(v); p.pitch_scale = clampf(r / float(T[q][i][0]), 0.15, 3.0)
+			if not p.playing: p.play(randf() * p.stream.get_length() * 0.9)
+	# dentro del coche los agudos llegan apagados: se abren al acelerar y con la ventanilla bajada
+	_paso_bajo.cutoff_hz = lerpf(1300.0, 4200.0, _carga) * (1.0 + 0.9 * maxf(ventana[0], ventana[1])) + r * 0.15
 
 # ------------------------------------------------------------------ golpes en la chapa
 var danos: Array = []                    # Vector4: sitio en el coche y fuerza (0..1)
@@ -675,13 +698,7 @@ func _audio(dt: float) -> void:
 	var r := f.rpm
 	var viva := f.encendido or r > 350.0
 	var carga := clampf(f.gas * 0.7 + f.agarre * f.gas * 0.4, 0.0, 1.0)
-	var x := smoothstep(1300.0, 3400.0, r)
-	var b: AudioStreamPlayer = snd["motor_bajo"]; var h: AudioStreamPlayer = snd["motor_alto"]
-	var tn := 1.0
-	b.pitch_scale = clampf(r / 1000.0 * tn, 0.15, 4.0); h.pitch_scale = clampf(r / 3000.0 * tn, 0.15, 3.0)
-	var vol = lerpf(-15.0, -5.0, carga) + ventana[0] * 2.0
-	b.volume_db = (vol + linear_to_db(maxf(0.001, 1.0 - x))) if viva else -80.0
-	h.volume_db = (vol + linear_to_db(maxf(0.001, x))) if viva else -80.0
+	_suena_motor(dt, r, viva, carga)
 	snd["rodar"].volume_db = linear_to_db(clampf(absf(f.v) / 9.0, 0.0001, 1.0)) - 10.0; snd["rodar"].pitch_scale = 0.7 + clampf(absf(f.v) / 14.0, 0.0, 0.8)
 	snd["ventilador"].volume_db = linear_to_db(maxf(0.0001, clima[1])) - 16.0 if llave >= 1.0 else -80.0
 	_bucle("arranque", f.arrancando and f.contacto and not f.encendido, -7.0)

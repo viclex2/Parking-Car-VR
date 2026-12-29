@@ -28,7 +28,8 @@ func preparar() -> void:
 		for k in ["conf", "cede"]:
 			if c.has(k): var L := []; for i in c[k]: L.append(int(i)); x[k] = L
 		C.append(x); ocup.append([])
-	var w: AudioStreamWAV = (load("res://sonidos/motor_kona_bajo.wav") as AudioStreamWAV).duplicate(); w.loop_mode = AudioStreamWAV.LOOP_FORWARD; w.loop_end = w.data.size() / 2
+	# motores de verdad distintos: tres de gasolina y uno diésel para lo grande
+	var mots := []; for q in [["kona", 1000.0], ["kamiq", 1900.0], ["swift", 1500.0], ["cla", 1400.0], ["camion", 1200.0]]: var mo := Motores.cerca(q[0], q[1]); mots.append([float(mo[0]), Motores.bucle(mo[1])])
 	var pito: AudioStreamWAV = load("res://sonidos/claxon.wav")
 	var W: Dictionary = {}; var FL: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/flota.json"))
 	for k: String in FL: W[k] = FL[k].ruedas.map(func(q): return [q[0], q[1], FL[k].r, FL[k].r])
@@ -72,10 +73,10 @@ func preparar() -> void:
 		for l in 2:
 			n.add_child(it[l]); it[l].visible = false; var s := -1.0 if l == 0 else 1.0
 			for z in [-L * 0.5 + 0.42, L * 0.5 - 0.16]: var x := MeshInstance3D.new(); x.mesh = caja; x.position = Vector3(s * (A * 0.5 - 0.10), 0.72 if z < 0 else 0.86, z); x.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; it[l].add_child(x)
-		var a := AudioStreamPlayer3D.new(); a.stream = w; a.unit_size = 3.0; a.max_distance = 42.0; a.volume_db = -12.0; a.position.y = 0.6; n.add_child(a); sonidos.append(a)
+		var mo: Array = mots[4 if k in ["autobus", "ambulancia", "reparto", "pickup"] else (2 if k == "scooter" else randi() % 4)]; var a := AudioStreamPlayer3D.new(); a.stream = mo[1]; a.unit_size = 3.0; a.max_distance = 42.0; a.volume_db = -12.0; a.position.y = 0.6; n.add_child(a); sonidos.append(a)
 		var h := AudioStreamPlayer3D.new(); h.stream = pito; h.unit_size = 7.0; h.max_distance = 60.0; h.volume_db = -4.0; n.add_child(h)
 		var ej: float = (W[k][0][1] - W[k][1][1]) * 0.5
-		bots.append({"k": k, "n": n, "c": 0, "s": 0.0, "v": 0.0, "a": 0.0, "L": L, "W": A, "sig": -1, "sig2": -1, "ant": -1, "rd": rd, "it": it, "carr": carr, "aud": a, "pito": h, "ej": ej, "des": (W[k][0][1] + W[k][1][1]) * 0.5, "giro": 0.0, "freno": 0.0, "esp": 0.0, "susto": 0.0, "cruza": false, "gi": 0, "yaw": 0.0, "ganas": randf_range(0.88, 1.08), "tb": randf()})
+		bots.append({"k": k, "n": n, "c": 0, "s": 0.0, "v": 0.0, "a": 0.0, "L": L, "W": A, "sig": -1, "sig2": -1, "ant": -1, "rd": rd, "it": it, "carr": carr, "aud": a, "mr": 1.0 / float(mo[0]), "rv": 850.0, "pito": h, "ej": ej, "des": (W[k][0][1] + W[k][1][1]) * 0.5, "giro": 0.0, "freno": 0.0, "esp": 0.0, "susto": 0.0, "cruza": false, "gi": 0, "yaw": 0.0, "ganas": randf_range(0.88, 1.08), "tb": randf()})
 		cajas.append({"c": Vector2(9999, 9999), "h": Vector2(L * 0.5, A * 0.5), "a": 0.0, "n": 0, "v": Vector2.ZERO, "bot": i})
 
 func poner_luces(si: bool) -> void:
@@ -366,9 +367,17 @@ func _poner(b: Dictionary, dt: float) -> void:
 	if b.get("fr", -1.0) != b.freno:
 		b.fr = b.freno
 		for q: MeshInstance3D in b.carr: q.set_instance_shader_parameter("freno", b.freno)
-	b.aud.pitch_scale = 0.95 + b.v * 0.085; b.aud.volume_db = -15.0 + b.v * 0.5
+	b.rv = lerpf(b.rv, _vueltas(b.v), 0.12); b.aud.pitch_scale = clampf(b.rv * b.mr, 0.3, 3.0); b.aud.volume_db = -14.0 + b.v * 0.35 + clampf(b.a, 0.0, 2.0) * 2.0
 
 func golpeado(i: int) -> void:
 	var b: Dictionary = bots[i]
 	if b.susto <= 0.0: b.pito.play()
 	b.susto = 3.0; b.v = 0.0
+
+## revoluciones que llevaría un coche cambiando de marcha a esa velocidad
+func _vueltas(v: float) -> float:
+	var a := 0.0
+	for h: float in [4.5, 8.5, 13.0, 19.0, 40.0]:
+		if v < h: return lerpf(850.0 if a == 0.0 else 1450.0, 2500.0, (v - a) / (h - a))
+		a = h
+	return 2500.0

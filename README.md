@@ -6,7 +6,7 @@ Juego para aprender a aparcar y conducir, en realidad virtual o en la pantalla d
 
 ## Descargar
 
-Versión **1.5**. Los archivos están en la carpeta [`descargas`](descargas).
+Versión **1.6**. Los archivos están en la carpeta [`descargas`](descargas).
 
 | Dónde vas a jugar | Archivo |
 |---|---|
@@ -57,6 +57,7 @@ Para jugar en red hacen falta la misma wifi y la misma versión en todos. En Win
 | Dentro / Detrás / Arriba | Cambia la vista |
 | Arrastrar por el centro | Mirar alrededor |
 | Menú > Conducción > *Girar inclinando el móvil* | El teléfono hace de volante |
+| Menú > Conducción > *Colocar los controles a tu gusto* | Mueve, agranda, encoge u oculta cada control. También hay un modo para zurdos |
 
 Para salir: botón naranja (arrancar), embrague pisado, 1ª, quita la **P** y suelta el embrague despacio mientras das gas.
 
@@ -85,6 +86,10 @@ Los modelos y las texturas son de otras personas. Están modificados para el jue
 | Vintage Scooter | sanchibbo | CC BY |
 | Personas y animaciones (Microsoft Rocketbox) | Microsoft, © 2020 | MIT |
 | Texturas, césped, cielos, árbol, farola y barrera | Poly Haven | CC0 |
+| Motor: Mercedes 190E 16V y Mustang de 1985 | Chippy569, lmbubec (Freesound) | CC0 |
+| Motor: BMW M3 V8 | [Nate Lee](https://archive.org/details/2008-bmw-m3-e92-s65-exhaust-sound-recordings) | CC BY 4.0 |
+| Motor: Toyota Camry y Corolla, Renault Kangoo y Master, Vauxhall Omega, Mercedes 180D y arranques | DomainHunter, henrique85n, Soundholder, manychefsbroth, hantorio, conleec, yottasounds (Freesound, vía [FSD50K](https://zenodo.org/records/4060432)) | CC BY 3.0 |
+| Motor: ralentís de gasolina y diésel | [Dejan Ciric y Marko Milivojčević](https://zenodo.org/records/18777405) | CC BY 4.0 |
 | Manos (Godot XR Tools) | Miodrag Sejic | CC0 |
 | Motor y complemento OpenXR | Godot Engine y Godot OpenXR Vendors | MIT |
 

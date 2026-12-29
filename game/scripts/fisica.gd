@@ -14,6 +14,7 @@ var LARGO_TRAS := 2.205
 var ANCHO := 0.90
 var FINAL := 4.05
 var GIRO_MAX := 0.62        # rad de rueda con el volante a tope
+var CORTE := 7500.0         # tope de vueltas (los diésel cortan antes)
 var FUERZA := 1.0           # par del motor respecto a un 1.0 turbo
 var BLANDO := 1.0           # suspensión: más = más balanceo
 var TRACCION := 0           # 0 delantera, 1 trasera
@@ -24,7 +25,7 @@ const G := 9.81
 
 func ficha(d: Dictionary) -> void:
 	BATALLA = d.batalla; EJE_T = d.eje_t; RUEDA = d.rueda; VIA = d.via; LARGO_DEL = d.largo_del; LARGO_TRAS = d.largo_tras; ANCHO = d.ancho
-	var k: Dictionary = d.fis; MASA = k.masa; FINAL = k.final; GIRO_MAX = k.giro; FUERZA = k.par; BLANDO = k.susp; TRACCION = 1 if k.par > 2.0 else 0
+	var k: Dictionary = d.fis; MASA = k.masa; FINAL = k.final; GIRO_MAX = k.giro; FUERZA = k.par; BLANDO = k.susp; CORTE = k.get("corte", 7500.0); TRACCION = 1 if k.par > 2.0 else 0
 	RUEDAS = [Vector2(-VIA, BATALLA - EJE_T), Vector2(VIA, BATALLA - EJE_T), Vector2(-VIA, -EJE_T), Vector2(VIA, -EJE_T)]
 
 enum Modo {MANUAL, SIN_EMBRAGUE, AUTOMATICO}
@@ -211,7 +212,7 @@ func distancia(origen: Vector2, dir: Vector2, maximo: float) -> float:
 
 # ---------------------------------------------------------------- motor
 func par_max(r: float) -> float:
-	return FUERZA * _curva_par(r)
+	return FUERZA * _curva_par(r) * (1.0 - smoothstep(CORTE - 350.0, CORTE + 100.0, r))
 
 static func _curva_par(r: float) -> float:
 	# curva parecida a la de un 1.0 turbo de gasolina
@@ -261,7 +262,7 @@ func paso(dt: float) -> void:
 	if not contacto: encendido = false
 	if modo == Modo.AUTOMATICO and marcha > 0:
 		var g = absf(v) / RUEDA * REL[_auto_marcha] * FINAL * 9.549
-		if g > 2600.0 + gas * 2200.0 and _auto_marcha < 5: _auto_marcha += 1
+		if g > (2600.0 + gas * 2200.0) * minf(1.0, CORTE / 6200.0) and _auto_marcha < 5: _auto_marcha += 1
 		elif g < 1150.0 and _auto_marcha > 1: _auto_marcha -= 1
 	elif marcha != 1:
 		_auto_marcha = 1

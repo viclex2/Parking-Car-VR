@@ -21,7 +21,7 @@ func montar() -> void:
 	# una sola luz de verdad que salta a la farola más cercana: ilumina el coche por dentro al pasar
 	_luz = OmniLight3D.new(); _luz.omni_range = 11.0; _luz.omni_attenuation = 1.1; _luz.light_color = Color(1.0, 0.76, 0.47); _luz.light_cull_mask = 16; _luz.shadow_enabled = false; _luz.visible = false; add_child(_luz)
 	for d in [["lluvia", "_snd"], ["lluvia_techo", "_snd_techo"]]:
-		var w: AudioStreamWAV = (load("res://sonidos/%s.wav" % d[0]) as AudioStreamWAV).duplicate(); w.loop_mode = AudioStreamWAV.LOOP_FORWARD; w.loop_end = w.data.size() / 2
+		var w: AudioStreamWAV = Motores.bucle(d[0])
 		var p := AudioStreamPlayer.new(); p.stream = w; p.volume_db = -80.0; add_child(p); set(d[1], p)
 
 func _degradado(L: Array) -> Sky:

@@ -158,8 +158,9 @@ func _conduccion() -> void:
 	if coche.volante_externo: L = ["Dirección, freno y acelerador: tu volante", "Embrague: cualquier gatillo", "Marchas, llave, freno de mano y lo demás: con las manos"]
 	else: L = ["Gatillo derecho: acelerar     Gatillo izquierdo: frenar", "Joystick izquierdo hacia abajo: embrague", "Botón lateral (grip): agarrar el volante, la palanca, la llave…"]
 	if mundo.tactil:
+		_b(Rect2(256, 556, 430, 50), "Colocar los controles a tu gusto", mundo.tactil.colocar, false, 23)
 		_b(Rect2(702, 556, 430, 50), "Girar inclinando el móvil: " + ("sí" if coche.inclinar else "no"), func(): coche.inclinar = not coche.inclinar; mundo.guardar(), coche.inclinar, 23)
-		L = ["Pedales: cuanto más arriba pongas el dedo, más fuerte pisas", "Volante: gíralo con el dedo. Arrastra por el centro para mirar", "Botón de arriba a la derecha: ver desde dentro, detrás o arriba", "Embrague: dedo arriba = pisado. Bájalo poco a poco: en la zona verde agarra", "Palanca: arrastra o toca la marcha. Automático: D, N y R"]
+		L = ["Pedales: cuanto más arriba pongas el dedo, más fuerte pisas", "Volante: gíralo con el dedo. Arrastra por el centro para mirar", "Botón de arriba a la derecha: ver desde dentro, detrás o arriba", "Embrague: arriba = pisado; baja despacio, agarra en lo verde", "Palanca: arrastra o toca la marcha. Automático: D, N y R"]
 		for s: String in L: _t(Vector2(262, y), s, 27, GRIS); y += 42
 		return
 	L.append("Palanca: R delante, N centro, D atrás" if f.modo == Fisica.Modo.AUTOMATICO else "Palanca en H:  1-3-5 delante,  2-4-R detrás")

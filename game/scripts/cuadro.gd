@@ -17,7 +17,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.006, 0.007, 0.009))
 	if coche.llave < 1.0: return
 	var f := coche.f
-	_reloj(Vector2(165, 158), 118, f.rpm, 7000, 7, 1000, 6000, Color(1, 0.36, 0.1))
+	_reloj(Vector2(165, 158), 118, f.rpm, 7000, 7, 1000, minf(6000.0, f.CORTE - 200.0), Color(1, 0.36, 0.1))
 	_reloj(Vector2(603, 158), 118, absf(f.v) * 3.6, 120, 6, 1, 999, Color(1, 0.36, 0.1))
 	_t(Vector2(165, 232), "x1000 rpm", 14, Color(0.6, 0.65, 0.7)); _t(Vector2(603, 232), "km/h", 14, Color(0.6, 0.65, 0.7))
 	var g := {0: "N", -1: "R"}.get(f.marcha, str(f.marcha)) as String
