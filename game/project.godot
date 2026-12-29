@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 config/name="Aparcar VR"
-config/version="1.4"
+config/version="1.5"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.6", "Mobile")
 config/icon="res://icono.png"
@@ -29,7 +29,36 @@ pointing/emulate_mouse_from_touch=false
 common/physics_ticks_per_second=90
 common/physics_interpolation=false
 
+[shader_globals]
+
+noche={
+"type": "float",
+"value": 0.0
+}
+nublado={
+"type": "float",
+"value": 0.0
+}
+mojado={
+"type": "float",
+"value": 0.0
+}
+lluvia={
+"type": "float",
+"value": 0.0
+}
+farolas={
+"type": "sampler2D",
+"value": ""
+}
+caja_farolas={
+"type": "vec4",
+"value": Vector4(0, 0, 1, 1)
+}
+
 [rendering]
+limits/global_shader_variables/buffer_size=262144
+limits/global_shader_variables/buffer_size.mobile=131072
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
 textures/vram_compression/import_etc2_astc=false

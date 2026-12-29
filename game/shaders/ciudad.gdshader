@@ -9,6 +9,7 @@ shader_type spatial;
 #define DSOL_B 34.0
 #endif
 // Toda la ciudad con un solo material: la textura va por capa (UV.x), el tinte y la sombra ambiental en el color del vértice.
+#include "res://shaders/noche.gdshaderinc"
 uniform sampler2DArray pila_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray pila_n : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray pila_a : filter_linear_mipmap, repeat_enable;
@@ -35,11 +36,20 @@ void fragment(){
 #endif
 		if (d < MAXN) { vec3 nm = texture(pila_n, q).xyz * 2.0 - 1.0; nm.xy *= smoothstep(MAXN, MAXN * 0.45, d); vec3 w = normalize(t * nm.x + b * nm.y + n * max(nm.z, 0.2)); NORMAL = normalize((VIEW_MATRIX * vec4(w, 0.0)).xyz); }
 	}
-	if (suelo > 0.5 && wp.y < 0.6) {
+	if (suelo > 0.5 && suelo < 1.5 && wp.y < 0.6) {
 		vec2 l = texture(luz, (wp.xz - luz_caja.xy) / luz_caja.zw).rg; ao *= mix(0.55, 1.0, l.r);
-		sol = mix(1.0, l.g, smoothstep(DSOL_A, DSOL_B, d));
+		sol = mix(1.0, l.g, smoothstep(DSOL_A, DSOL_B, d)); sol = mix(sol, 1.0, max(nublado, noche));
 	}
-	ALBEDO = c; ROUGHNESS = r; SPECULAR = 0.35; AO = ao * sol; AO_LIGHT_AFFECT = 1.0 - sol;
+	if (mojado > 0.01 && n.y > 0.8) {                  // asfalto mojado: más oscuro y brillante, con charcos
+		float ch = charcos(wp.xz); float m = mojado * (suelo > 1.5 ? 1.0 : smoothstep(5.0, 0.0, wp.y)); c *= mix(1.0, 0.55, m); r = mix(r, mix(0.46, min(0.40, 0.06 + d * 0.012), ch), m);
+		if (ch > 0.1 && d < 45.0) NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(n, 0.0)).xyz, ch * m));
+#ifndef MOVIL
+		if (lluvia > 0.1 && d < 9.0) { vec2 o = ondas(wp.xz, TIME) * 0.25 * lluvia * smoothstep(9.0, 3.0, d); NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(o.x, 0.0, o.y, 0.0)).xyz); }
+#endif
+	}
+	ALBEDO = c; ROUGHNESS = r; SPECULAR = 0.35 + 0.15 * mojado; AO = ao * sol; AO_LIGHT_AFFECT = 1.0 - sol;
 	// luz que rebota del suelo y las fachadas
-	EMISSION = c * vec3(0.105, 0.098, 0.088) * ao * (0.6 + 0.4 * (1.0 - n.y)) + c * vec3(0.26, 0.28, 0.32) * ao * (1.0 - sol);
+	float dia = 1.0 - noche * 0.985;
+	EMISSION = c * vec3(0.105, 0.098, 0.088) * ao * (0.6 + 0.4 * (1.0 - n.y)) * dia * (1.0 - nublado * 0.5) + c * vec3(0.26, 0.28, 0.32) * ao * (1.0 - sol) * dia;
+	if (noche > 0.01) EMISSION += c * luz_farolas(wp, n) * mix(1.0, ao, 0.5);
 }

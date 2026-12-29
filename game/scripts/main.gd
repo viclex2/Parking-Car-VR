@@ -1,9 +1,11 @@
 extends Node3D
 ## Aparcar VR — mapa, coches aparcados, jugador y ajustes.
 
-const MODELOS := {"arosa": [3.54, 1.64], "caliber": [4.41, 1.80], "golf17": [4.26, 1.79], "golfr32": [4.15, 1.735], "p3008": [4.45, 1.84], "kamiq": [4.24, 1.79], "swift": [3.84, 1.74], "kona": [4.18, 1.80], "leon": [4.32, 1.77], "fabia": [3.96, 1.65]}
+const MODELOS := {"compacto": [3.72, 1.52], "cupe": [4.24, 1.61], "hatch": [4.00, 1.62], "monovolumen": [4.75, 1.74], "todoterreno": [4.15, 1.87], "pickup": [5.05, 1.73], "sedan": [4.36, 1.65], "suv": [4.75, 1.83], "familiar": [4.38, 1.66], "autobus": [9.60, 2.14], "ambulancia": [5.90, 2.05], "reparto": [5.20, 1.85], "scooter": [1.80, 0.66], "taxi": [4.60, 1.65]}
+const MODELOS_ALTO := {"compacto": 1.50, "cupe": 1.28, "hatch": 1.37, "monovolumen": 1.82, "todoterreno": 1.65, "pickup": 1.66, "sedan": 1.34, "suv": 1.78, "familiar": 1.38, "autobus": 2.43, "ambulancia": 2.20, "reparto": 1.93, "taxi": 1.36, "scooter": 1.10}
 const COLORES := [[Color(0.78, 0.78, 0.77), 0.0, 6], [Color(0.42, 0.43, 0.45), 0.6, 5], [Color(0.022, 0.023, 0.026), 0.35, 4], [Color(0.16, 0.17, 0.185), 0.6, 4], [Color(0.40, 0.012, 0.012), 0.25, 3], [Color(0.015, 0.06, 0.22), 0.5, 3], [Color(0.03, 0.16, 0.36), 0.5, 1], [Color(0.30, 0.25, 0.18), 0.5, 1], [Color(0.02, 0.10, 0.06), 0.4, 1], [Color(0.55, 0.13, 0.015), 0.4, 1]]
-const CALLES := [[Vector2(-1.85 + 60.0, 45.0), 0.0], [Vector2(0.0, 101.0), 0.0], [Vector2(-120.0, 1.85), -PI / 2]]
+const LUGARES := ["Súper", "Calle", "Garaje", "Avenida", "Mercado", "Parque", "Descanso", "Mirador"]
+const CALLES := [[Vector2(-1.85 + 60.0, 45.0), 0.0], [Vector2(0.0, 101.0), 0.0], [Vector2(-120.0, 1.85), -PI / 2], [Vector2(-60.0, 118.0), 0.0], [Vector2(251.0, 292.0), 0.0]]
 const SALIDAS := [[Vector2(-24, 21.6), -PI / 2, 0.0], [Vector2(-52, 33.6), -PI / 2, 0.0], [Vector2(-38.9, -33.5), 0.0, -3.28]]
 const CARPETA := "user://ajustes.cfg"
 
@@ -34,23 +36,28 @@ var pruebas := false
 var _vt := 0.0; var _con_ajustes := false
 var _asiento_sucio := false
 var _capa_manos := 0
-var mat_opaco: ShaderMaterial; var mat_vidrio: StandardMaterial3D; var mancha: PlaneMesh
-var ciudad: Ciudad; var en_ciudad := false
+var mat_opaco: Dictionary = {}; var mat_vidrio: StandardMaterial3D; var mancha: PlaneMesh
+var ciudad: Ciudad; var en_ciudad := false          # `ciudad` es el mapa con tráfico que esté puesto: ciudad o carretera
+var mapas: Dictionary = {}; var campo_puesto := false
+var tiempo: Tiempo; var escuela: Escuela; var red: Red; var palanca_ard: PalancaArduino
 
 func _ready() -> void:
 	randomize()
 	mapa = JSON.parse_string(FileAccess.get_file_as_string("res://assets/mapa.json"))
 	if Equipo.movil: calidad = 1
 	_iniciar_xr(); Equipo.vr = vr
-	_cielo(); _mapa(); _atrezo()
+	_cielo(); tiempo = Tiempo.new(); tiempo.mundo = self; add_child(tiempo); tiempo.montar(); _mapa(); _atrezo()
 	coche = Coche.new(); coche.name = "Coche"; add_child(coche)
 	coche.pantalla.mundo = self; coche.al_tocar = _al_tocar
 	usb = load("res://scripts/volante_usb.gd").new(); usb.coche = coche; usb.mundo = self
 	_jugador()
 	cargar()
 	add_child(usb); coche.pantalla.usb = usb
+	tiempo.usar_mapa("parking"); escuela = Escuela.new(); escuela.mundo = self; escuela.coche = coche; escuela.notas = _notas; add_child(escuela)
+	red = Red.new(); red.mundo = self; red.coche = coche; add_child(red)
+	palanca_ard = PalancaArduino.new(); palanca_ard.coche = coche; add_child(palanca_ard)
 	_plazas(); en_ciudad = false; barajar(); ir_a(ultima)
-	poner_calidad(calidad); coche.pintar(color)
+	poner_calidad(calidad); coche.pintar(color); tiempo.poner(tiempo.hora, tiempo.clima)
 	if ciudad == null and OS.get_cmdline_user_args().is_empty(): for r in ["assets/ciudad.glb", "tex/pila_diff.png", "tex/pila_nor.png", "tex/pila_arm.png", "tex/rotulos.png"]: ResourceLoader.load_threaded_request("res://" + r); _previas.append("res://" + r)
 	for n in ["ciudad", "garaje"]:
 		var w: AudioStreamWAV = (load("res://sonidos/%s.wav" % n) as AudioStreamWAV).duplicate(); w.loop_mode = AudioStreamWAV.LOOP_FORWARD; w.loop_end = w.data.size() / 2
@@ -120,7 +127,7 @@ func _cielo() -> void:
 	entorno = Environment.new(); var s := Sky.new(); var pm := PanoramaSkyMaterial.new(); pm.panorama = load("res://assets/cielo_luz.hdr"); s.sky_material = pm; s.radiance_size = Sky.RADIANCE_SIZE_256; s.process_mode = Sky.PROCESS_MODE_QUALITY
 	cielo_ext = s; cielo_gar = Sky.new(); var pg := PanoramaSkyMaterial.new(); pg.panorama = load("res://assets/pano_garaje.hdr"); cielo_gar.sky_material = pg; cielo_gar.radiance_size = Sky.RADIANCE_SIZE_128; cielo_gar.process_mode = Sky.PROCESS_MODE_QUALITY
 	var bola := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 100.0; sm.height = 200.0; bola.mesh = sm; var mc := ShaderMaterial.new(); mc.shader = Equipo.sh("cielo"); mc.set_shader_parameter("pano", load("res://assets/cielo.hdr")); mc.set_shader_parameter("giro", deg_to_rad(100.0)); bola.material_override = mc
-	bola.custom_aabb = AABB(Vector3(-5000, -5000, -5000), Vector3(10000, 10000, 10000)); bola.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(bola)
+	cielo_mat = mc; bola.custom_aabb = AABB(Vector3(-5000, -5000, -5000), Vector3(10000, 10000, 10000)); bola.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(bola)
 	entorno.sky = s; entorno.background_mode = Environment.BG_COLOR; entorno.background_color = Color(0.3, 0.45, 0.6); entorno.reflected_light_source = Environment.REFLECTION_SOURCE_SKY; entorno.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; entorno.ambient_light_sky_contribution = 1.0; entorno.ambient_light_energy = 0.85
 	entorno.tonemap_mode = Environment.TONE_MAPPER_AGX if "TONE_MAPPER_AGX" in Environment else Environment.TONE_MAPPER_FILMIC
 	entorno.tonemap_exposure = 1.0
@@ -133,6 +140,19 @@ func _cielo() -> void:
 	sol.layers = 1 << 12; sol2 = DirectionalLight3D.new(); sol2.light_color = sol.light_color; sol2.light_energy = sol.light_energy * 0.8; sol2.light_cull_mask = 17; sol2.layers = 1 << 13; add_child(sol2)
 	var giro := deg_to_rad(100.0); entorno.sky_rotation = Vector3(0, giro, 0)
 	orientar_sol((Basis(Vector3.UP, giro) * Vector3(-0.355, 0.798, 0.487)).normalized())
+
+var cielo_mat: ShaderMaterial; var cielo_ciudad: Sky; var cielo_campo: Sky
+## cada mapa exterior tiene su cielo: calles alrededor en la ciudad, nubes y horizonte limpio en la carretera
+func _escenario(campo: bool) -> void:
+	if campo == campo_puesto: return
+	campo_puesto = campo
+	if cielo_campo == null:
+		cielo_ciudad = cielo_ext; cielo_campo = Sky.new(); var pm := PanoramaSkyMaterial.new(); pm.panorama = load("res://assets/cielo_campo_luz.hdr"); cielo_campo.sky_material = pm; cielo_campo.radiance_size = Sky.RADIANCE_SIZE_256; cielo_campo.process_mode = Sky.PROCESS_MODE_QUALITY
+	cielo_ext = cielo_campo if campo else cielo_ciudad
+	cielo_mat.set_shader_parameter("pano", load("res://assets/cielo_campo.hdr" if campo else "res://assets/cielo.hdr")); cielo_mat.set_shader_parameter("mitad", 1.0 if campo else 0.0)
+	orientar_sol(Vector3(0.612, 0.742, 0.275) if campo else (Basis(Vector3.UP, deg_to_rad(100.0)) * Vector3(-0.355, 0.798, 0.487)).normalized())
+	(cabeza if vr else cam).far = 1500.0 if campo else 420.0
+	tiempo.aplicar()
 
 func orientar_sol(dir: Vector3) -> void:
 	sol.look_at_from_position(dir * 50.0, Vector3.ZERO, Vector3.UP); sol2.look_at_from_position(dir * 50.0, Vector3.ZERO, Vector3.UP)
@@ -218,16 +238,18 @@ func farola(padre: Node3D, p: Vector3, giro := 0.0, esc := 1.15) -> void:
 func _atrezo() -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = 4
 	for t in mapa.spots.arbol: arbol(g_ext, Vector3(t[0], t[2] - 0.05, -t[1]), rng.randf() * TAU, rng.randf_range(1.0, 1.3))
-	for t in mapa.spots.farola: farola(g_ext, Vector3(t[0], t[2], -t[1]))
+	var foc := []
+	for t in mapa.spots.farola: farola(g_ext, Vector3(t[0], t[2], -t[1])); foc.append(Vector3(t[0], t[2] + 4.0, -t[1]))
+	tiempo.farolas("parking", g_ext, foc, load("res://assets/farolas_parking.png"), Vector4(-80, -80, 160, 160))
 	for t in mapa.spots.barrera: _inst("res://assets/concrete_road_barrier.glb", Vector3(t[0], 0, -t[1]), PI / 2)
 
 # ------------------------------------------------------------------ plazas y coches aparcados
 func _plazas() -> void:
 	for b: Dictionary in mapa.bays:
 		plazas.append({"p": Vector2(b.x, -b.y), "a": -float(b.h), "w": float(b.w), "l": float(b.l), "t": b.t, "zona": b.zona, "nivel": 1 if b.zona == "garaje" else 0, "libre": true, "yaw": float(b.h) - PI / 2})
-	var op := ShaderMaterial.new(); op.shader = Equipo.sh("aparcado"); mat_opaco = op
 	var vi := StandardMaterial3D.new(); mat_vidrio = vi; vi.albedo_color = Color(0.012, 0.014, 0.016); vi.roughness = 0.04; vi.metallic = 0.25; vi.metallic_specular = 0.7
 	for k: String in MODELOS:
+		var op := ShaderMaterial.new(); op.shader = Equipo.sh("flota"); op.set_shader_parameter("atlas", load("res://assets/flota/%s.png" % k)); mat_opaco[k] = op
 		var n: Node = (load("res://assets/p_%s.glb" % k) as PackedScene).instantiate(); mallas[k] = {}
 		for mi: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
 			var me: ArrayMesh = mi.mesh
@@ -247,9 +269,42 @@ func _plazas() -> void:
 	for i in 2:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; var q := PlaneMesh.new(); q.size = Vector2(1, 1); q.material = ms; mm.mesh = q
 		var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm; mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mmi.layers = 2 if i == 1 else 1; (g_gar if i == 1 else g_ext).add_child(mmi); sombra_mm.append(mmi)
-	var s := MeshInstance3D.new(); var q2 := PlaneMesh.new(); q2.size = Vector2(2.6, 5.35); q2.material = ms; s.mesh = q2; s.position = Vector3(0, 0.016, 0.0); s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; coche.add_child(s)
+	var s := MeshInstance3D.new(); var q2 := PlaneMesh.new(); q2.size = Vector2(2.6, 5.35); q2.material = ms; s.mesh = q2; s.position = Vector3(0, 0.016, 0.0); s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; coche.add_child(s); coche.sombra = s; s.scale = Vector3(coche.f.ANCHO / 0.9, 1, (coche.f.LARGO_DEL + coche.f.LARGO_TRAS) / 4.41)
+
+## todos los que conducen: yo y, si hay partida en red, los demás
+func fisicas() -> Array:
+	var L := [coche.f]
+	if red and red.modo > 0: for id: int in red.J: var c: CocheRemoto = red.J[id].get("c"); if c and c.hay: L.append(c.f)
+	return L
+
+## botones que cambian el mundo: en red sólo los usa quien ha creado la partida
+func puedo_mandar() -> bool:
+	if red.manda(): return true
+	coche.avisar("Eso lo cambia quien ha creado la partida", 4.0); return false
+
+func plaza_libre(cerca := Vector2.INF) -> void:
+	var pz: Array = ciudad.plazas if en_ciudad else plazas; var mejor := {}; var md := 1e9; var o: Vector2 = cerca if cerca != Vector2.INF else coche.f.pos
+	for b: Dictionary in pz:
+		if not b.libre or (not en_ciudad and b.nivel != (1 if ultima == 2 else 0)): continue
+		var oc := false
+		for f: Fisica in fisicas(): if f != coche.f and f.pos.distance_to(b.p) < 3.6: oc = true
+		if oc: continue
+		var d: float = b.p.distance_to(o) + (randf() * 14.0 if cerca == Vector2.INF else 0.0)
+		if d < md: md = d; mejor = b
+	if not mejor.is_empty(): coche.f.colocar(mejor.p, mejor.yaw, -3.28 if mejor.nivel == 1 else mejor.get("h", 0.0)); coche.f.mano = 1.0; coche.meter(0); apar_antes = true; coche.reset_physics_interpolation()
+
+func poner_huecos(v: float) -> void:
+	if puedo_mandar(): ocupacion = v; guardar(); cambiar_plazas()
+func poner_tiempo(h: int, c: int) -> void:
+	if puedo_mandar(): tiempo.poner(h, c); red.tiempo_cambia(); guardar()
+
+func cambiar_plazas() -> void:
+	if not puedo_mandar(): return
+	if red.modo == 1: red.mapa_cambia()
+	else: barajar()
 
 func barajar() -> void:
+	if red: red.sembrar()
 	if en_ciudad: ciudad.barajar(); return
 	for n in coches_n: n.queue_free()
 	coches_n.clear()
@@ -257,7 +312,7 @@ func barajar() -> void:
 	for i in 2:
 		var mm: MultiMesh = sombra_mm[i].multimesh; mm.instance_count = 0; mm.instance_count = r.tf[i].size()
 		for j in r.tf[i].size(): mm.set_instance_transform(j, r.tf[i][j])
-	coche.f.cajas = cajas_fijas + r.cajas
+	coche.f.cajas = cajas_fijas + r.cajas; _galibo()
 	coche.f.bordillos.clear()
 	for c in mapa.curbs: coche.f.bordillos.append(Rect2(c[0], -c[3], c[2] - c[0], c[3] - c[1]))
 	coche.f.actualizar_cercanas()
@@ -270,22 +325,22 @@ func colocar_aparcados(pz: Array, padre: Node3D, lista: Array, ocup: float) -> D
 	for z in ["super", "calle", "garaje", "ciudad"]:
 		var idx: Array = []
 		for i in pz.size(): if pz[i].zona == z: idx.append(i)
-		idx.shuffle(); var oc := ocup if z != "ciudad" else (0.46 if Equipo.movil else 0.58); var nl := maxi(2, int(round(idx.size() * (1.0 - oc))))
+		idx.shuffle(); var oc := ocup if z != "ciudad" else ((0.46 if Equipo.movil else 0.58) if red == null or red.modo == 0 else 0.48); var nl := maxi(2, int(round(idx.size() * (1.0 - oc))))
 		for i in idx.size(): libres[idx[i]] = i < nl
 	var pc := coche.f.pos; var previo := ""
 	for i in pz.size():
 		var b: Dictionary = pz[i]; b.libre = libres[i]
-		if b.nivel == coche.f.nivel() and b.p.distance_to(pc) < 4.5: b.libre = true
+		if b.nivel == coche.f.nivel() and b.p.distance_to(pc) < 4.5 and (red == null or red.modo == 0): b.libre = true
 		if b.libre: continue
 		var k: String = _modelo()
 		if k == previo: k = _modelo()
-		if b.t == "linea" and MODELOS[k][0] > 4.6: k = "fabia"
+		if b.t == "linea" and MODELOS[k][0] > 4.6: k = "hatch"
 		previo = k
 		var d: Array = MODELOS[k]; var y: float = b.yaw + randf_range(-0.022, 0.022)
 		if b.t == "bateria" and randf() < 0.42: y += PI
 		var f := Vector2(-sin(b.yaw), -cos(b.yaw)); var r := Vector2(cos(b.yaw), -sin(b.yaw)); var hol: float = (b.l - d[0]) * 0.5
 		var p: Vector2 = b.p + f * clampf(hol * randf_range(-0.2, 0.7), -0.25, 0.35) + r * randf_range(-0.10, 0.10)
-		var mi := Node3D.new(); var h := -3.28 if b.nivel == 1 else 0.0
+		var mi := Node3D.new(); var h: float = -3.28 if b.nivel == 1 else b.get("h", 0.0)
 		mi.transform = Transform3D(Basis(Vector3.UP, y), Vector3(p.x, h, p.y))
 		var c: Array = peso.pick_random(); var cc: Color = (c[0] as Color).linear_to_srgb(); cc.a = c[1]
 		_vestir(mi, k, cc, 4 if b.nivel == 1 else 1, b.nivel != 1)
@@ -298,8 +353,7 @@ func colocar_aparcados(pz: Array, padre: Node3D, lista: Array, ocup: float) -> D
 
 func _modelo() -> String:
 	## los deportivos salen menos
-	var k: String = MODELOS.keys().pick_random()
-	if k in ["golfr32", "caliber"] and randf() < 0.6: k = ["leon", "fabia", "swift", "p3008", "arosa"].pick_random()
+	var k: String = ["compacto", "compacto", "hatch", "hatch", "hatch", "sedan", "sedan", "familiar", "familiar", "suv", "suv", "todoterreno", "monovolumen", "cupe", "pickup", "reparto", "taxi"].pick_random()
 	return k
 
 ## cuelga las cuatro mallas de detalle y la silueta que da sombra
@@ -314,52 +368,73 @@ func _vestir(n: Node3D, k: String, cc: Color, capa: int, sombra: bool) -> void:
 
 func ir_a(i: int) -> void:
 	## 0-2 aparcamientos (súper, calle, garaje), 3-5 ciudad (avenida, aparcamiento, junto al parque)
+	if i == 2 and coche.auto == "camion": coche.avisar("El camión no cabe en el garaje", 6.0); i = 0
 	var c := i >= 3
-	if c and ciudad == null:
-		ciudad = Ciudad.new(); ciudad.mundo = self; add_child(ciudad); ciudad.montar(); en_ciudad = true
-	var cambia: bool = c != en_ciudad or (c and ciudad.coches_n.is_empty())
+	var antes := ciudad if en_ciudad else null; var nom := "campo" if i >= 6 else "ciudad"
+	if c:
+		if not mapas.has(nom): var q := Ciudad.new(); q.mundo = self; q.base = nom; mapas[nom] = q; add_child(q); q.montar(); en_ciudad = true
+		if antes and antes != mapas[nom]: antes.activar(false)
+		ciudad = mapas[nom]
+	var cambia: bool = c != en_ciudad or (c and (ciudad.coches_n.is_empty() or antes != ciudad))
 	en_ciudad = c; ultima = i
 	coche.f.marcha = 0; coche.pal = Vector2.ZERO; coche.f.mano = 1.0; coche.g_volante = 0.0
 	if ciudad: ciudad.activar(c)
+	tiempo.usar_mapa(nom if c else "parking"); _escenario(c and i >= 6)
 	coche.f.ciudad = c; coche.f.moviles = ciudad.trafico.cajas if c else []
 	if c:
 		# sale aparcado en una plaza de verdad, sin estorbar al tráfico
 		var mejor: Dictionary = {}; var md := 1e9
 		for b: Dictionary in ciudad.plazas:
 			var q: float = b.p.distance_to(CALLES[i - 3][0])
-			if (b.t == "linea") == (i != 4) and q < md: md = q; mejor = b
-		coche.f.colocar(mejor.p, mejor.yaw, 0.0)
+			if ((b.t == "linea") == (i != 4) or i >= 6) and q < md: md = q; mejor = b
+		coche.f.colocar(mejor.p, mejor.yaw, mejor.h)
 	else: var s: Array = SALIDAS[i]; coche.f.colocar(s[0], s[1], s[2])
 	if cambia: barajar()
 	elif c: ciudad.trafico.repartir()
-	coche.avisar(["Aparcamiento del súper: batería y espiga", "Calle: aparcar en línea", "Garaje subterráneo", "Ciudad: conduce a tu aire", "Ciudad: aparcamiento del mercado", "Ciudad: junto al parque"][i], 5.0)
-	t_apar = 0.0; coche.reset_physics_interpolation()
+	coche.avisar(["Aparcamiento del súper: batería y espiga", "Calle: aparcar en línea", "Garaje subterráneo", "Ciudad: conduce a tu aire", "Ciudad: aparcamiento del mercado", "Ciudad: junto al parque", "Carretera: área de descanso. Sal y mete hasta quinta", "Carretera: mirador, con una cuesta del 10 % para practicar"][i], 5.0)
+	t_apar = 0.0; apar_antes = true; coche.reset_physics_interpolation()
 
-func recolocar() -> void: ir_a(ultima)
+## barra de altura en la boca del garaje: el camión no pasa
+func _galibo() -> void:
+	coche.f.cajas = coche.f.cajas.filter(func(q): return not q.has("galibo"))
+	if coche.auto == "camion" and not en_ciudad: coche.f.cajas.append({"c": Vector2(-40.5, -6.0), "h": Vector2(3.4, 0.2), "a": 0.0, "n": 2, "galibo": true})
+	coche.f.actualizar_cercanas()
+
+func recolocar() -> void:
+	if escuela.estado == "haciendo": escuela.reiniciar()
+	elif red.modo > 0: plaza_libre()
+	else: ir_a(ultima)
 
 ## cambia de mapa enseñando antes el aviso (la ciudad tarda un momento la primera vez)
-func pedir_ir(i: int) -> void:
-	if i >= 3 and ciudad == null:
-		coche.avisar("Cargando la ciudad…", 20.0)
+func pedir_ir(i: int, orden := false) -> void:
+	if not orden and not puedo_mandar(): return
+	if escuela and not orden and escuela.estado != "": escuela.parar()
+	if i >= 3 and not mapas.has("campo" if i >= 6 else "ciudad"):
+		coche.avisar("Cargando la carretera…" if i >= 6 else "Cargando la ciudad…", 20.0)
 		for j in 12: await get_tree().process_frame
 	ir_a(i); guardar()
+	if red.modo == 1: red.mapa_cambia()
 
 var asientos: Dictionary = {}; var _previas: Array = []; var _guardadas: Array = []
 func cambiar_auto(n: String) -> void:
 	if n == coche.auto: return
 	if absf(coche.f.v) > 0.5: coche.avisar("Para el coche para cambiarte a otro"); return
+	if n == "camion" and coche.f.alto < -0.4 and not en_ciudad: coche.avisar("El camión no cabe en el garaje", 5.0); return
 	asientos[coche.auto] = coche.pantalla.asiento
 	var antes: Vector3 = coche.OJO + coche.pantalla.asiento; var marcha_mano := coche.f.mano
 	coche.montar(n); coche.pintar(color); coche.pantalla.asiento = asientos.get(n, Vector3.ZERO)
 	var ahora: Vector3 = coche.OJO + coche.pantalla.asiento
 	if vr: origen.position += ahora - antes
 	else: cam.position = ahora; poner_vista(vista)
-	coche.f.mano = maxf(marcha_mano, 1.0); coche.f.colocar(coche.f.pos, coche.f.yaw, coche.f.alto)
+	_galibo(); coche.f.mano = maxf(marcha_mano, 1.0); coche.f.colocar(coche.f.pos, coche.f.yaw, coche.f.alto)
 	if coche.f.choca(coche.f.pos, coche.f.yaw): recolocar()
-	coche.avisar(coche.ficha.nombre, 4.0); guardar()
+	coche.avisar(coche.ficha.nombre, 4.0); guardar(); red.cambio()
+
+func peaton_casi() -> void:
+	coche.avisar("¡Cuidado con el peatón!", 4.0); coche.suena("golpe", -22.0, 1.6)
 
 func _al_tocar(c: Dictionary) -> void:
-	if c.has("bot"): ciudad.trafico.golpeado(c.bot)
+	if c.has("bot") and red.manda(): ciudad.trafico.golpeado(c.bot)
 
 func poner_calidad(q: int) -> void:
 	calidad = q; var v := get_viewport()
@@ -378,7 +453,7 @@ func poner_calidad(q: int) -> void:
 	guardar()
 
 # ------------------------------------------------------------------ sin gafas: controles táctiles y vistas
-var tactil: Tactil; var vista := 0; var _yc := 0.0
+var tactil: Tactil; var vista := 0; var _yc := 0.0; var _notas: Dictionary = {}
 func _poner_tactil() -> void:
 	var cl := CanvasLayer.new(); cl.layer = 5; add_child(cl); tactil = Tactil.new(); tactil.mundo = self; tactil.coche = coche; cl.add_child(tactil)
 	if not _con_ajustes: coche.f.modo = Fisica.Modo.MANUAL; guardar()
@@ -412,17 +487,18 @@ func guardar() -> void:
 	if pruebas or coche == null or usb == null: return
 	asientos[coche.auto] = coche.pantalla.asiento
 	var c := ConfigFile.new()
-	for d in [["calidad", calidad], ["espejos", coche.espejos.calidad], ["modo", coche.f.modo], ["asiento2", coche.pantalla.asiento], ["sensores", coche.ayuda_sensores], ["camara", coche.ver_camara], ["auto", coche.auto], ["mapa", ultima], ["asientos", asientos], ["color", color], ["ocupacion", ocupacion], ["grados", coche.grados_usb], ["volante", usb.cfg], ["tacto", coche.tacto], ["vuelve", coche.vuelve]]: c.set_value("a", d[0], d[1])
+	for d in [["calidad", calidad], ["espejos", coche.espejos.calidad], ["modo", coche.f.modo], ["asiento2", coche.pantalla.asiento], ["sensores", coche.ayuda_sensores], ["camara", coche.ver_camara], ["auto", coche.auto], ["mapa", ultima], ["asientos", asientos], ["color", color], ["ocupacion", ocupacion], ["grados", coche.grados_usb], ["volante", usb.cfg], ["tacto", coche.tacto], ["vuelve", coche.vuelve], ["hora", tiempo.hora], ["clima", tiempo.clima], ["notas", escuela.notas if escuela else _notas], ["inclinar", coche.inclinar]]: c.set_value("a", d[0], d[1])
 	c.save(CARPETA)
 
 func cargar() -> void:
 	var c := ConfigFile.new()
 	if c.load(CARPETA) != OK: return
 	_con_ajustes = true
-	calidad = c.get_value("a", "calidad", 1); coche.espejos.poner_calidad(c.get_value("a", "espejos", 2)); coche.f.modo = c.get_value("a", "modo", 1); asientos = c.get_value("a", "asientos", {"kamiq": c.get_value("a", "asiento2", Vector3.ZERO)}); ultima = clampi(c.get_value("a", "mapa", 0), 0, 5)
+	calidad = c.get_value("a", "calidad", 1); coche.espejos.poner_calidad(c.get_value("a", "espejos", 2)); coche.f.modo = c.get_value("a", "modo", 1); asientos = c.get_value("a", "asientos", {"kamiq": c.get_value("a", "asiento2", Vector3.ZERO)}); ultima = clampi(c.get_value("a", "mapa", 0), 0, 7)
 	coche.ver_camara = c.get_value("a", "camara", true); coche.montar(c.get_value("a", "auto", "kamiq")); coche.pantalla.asiento = asientos.get(coche.auto, Vector3.ZERO)
 	if vr: origen.position = coche.OJO + coche.pantalla.asiento
 	else: cam.position = coche.OJO + coche.pantalla.asiento
+	_notas = c.get_value("a", "notas", {}); coche.inclinar = c.get_value("a", "inclinar", false); tiempo.hora = clampi(c.get_value("a", "hora", 0), 0, 2); tiempo.clima = clampi(c.get_value("a", "clima", 0), 0, 2)
 	coche.ayuda_sensores = c.get_value("a", "sensores", true); color = c.get_value("a", "color", color); ocupacion = c.get_value("a", "ocupacion", 0.82); coche.grados_usb = c.get_value("a", "grados", 270.0); usb.cfg = c.get_value("a", "volante", {}); coche.poner_tacto(c.get_value("a", "tacto", 1)); coche.vuelve = c.get_value("a", "vuelve", true)
 
 # ------------------------------------------------------------------ bucle
@@ -444,7 +520,7 @@ func _mandos(dt: float) -> void:
 	else: coche.f.gas = _curva(gd); coche.f.freno = _curva(gi)
 	# al soltar, el embrague sube despacio en la zona donde agarra (el joystick vuelve de golpe)
 	coche.f.embrague = move_toward(coche.f.embrague, st, dt * Fisica.ritmo_embrague(coche.f.embrague, st))
-	if coche.pantalla.pag == 3:
+	if coche.pantalla.PAG[coche.pantalla.pag] == "Asiento":
 		var j := de.get_vector2("primary"); var sube := (1.0 if de.is_button_pressed("by_button") else 0.0) - (1.0 if de.is_button_pressed("ax_button") else 0.0)
 		var mv := Vector3(j.x if absf(j.x) > 0.25 else 0.0, sube, -j.y if absf(j.y) > 0.25 else 0.0)
 		if mv != Vector3.ZERO: mover_asiento(mv * dt * 0.12); _asiento_sucio = true
@@ -518,8 +594,9 @@ func _process(dt: float) -> void:
 	if not _previas.is_empty() and ResourceLoader.load_threaded_get_status(_previas[0]) == ResourceLoader.THREAD_LOAD_LOADED: _guardadas.append(ResourceLoader.load_threaded_get(_previas.pop_front()))
 	var h := coche.f.alto; var gar := h < -2.4 and not en_ciudad
 	if gar != en_gar:
-		en_gar = gar; entorno.sky = cielo_gar if gar else cielo_ext; entorno.ambient_light_energy = 3.4 if gar else 0.95; coche.plafon.visible = gar; coche.plafon.light_energy = 0.8
-	var cp := 16 if h > -2.4 else 32
+		en_gar = gar; tiempo.aplicar()
+	var osc := tiempo.hora > 0; coche.de_noche = osc; coche.plafon.visible = gar or osc; coche.plafon.light_energy = 0.8 if gar else 0.13
+	var cp := 16 if h > -2.4 or en_ciudad else 32
 	coche.poner_capa(cp)
 	if cp != _capa_manos:
 		_capa_manos = cp
@@ -528,7 +605,7 @@ func _process(dt: float) -> void:
 	g_ext.visible = not en_ciudad and (h > -2.9 or coche.f.pos.y > -44.0 and coche.f.pos.x < -28.0)
 	g_gar.visible = not en_ciudad and (h < -0.6 or (coche.f.pos.x < -26.0 and coche.f.pos.y < 18.0))
 	if amb.size() == 2:
-		var x := clampf(-h / 3.0, 0.0, 1.0); amb[0].volume_db = linear_to_db(maxf(0.001, 1.0 - x * 0.93)) - 24.0 + coche.ventana[0] * 9.0; amb[1].volume_db = linear_to_db(maxf(0.001, x)) - 22.0 + coche.ventana[0] * 6.0
+		var x := clampf(-h / 3.0, 0.0, 1.0) if not en_ciudad else 0.0; amb[0].volume_db = linear_to_db(maxf(0.001, 1.0 - x * 0.93)) - (24.0 if not campo_puesto else 34.0) + coche.ventana[0] * 9.0; amb[1].volume_db = linear_to_db(maxf(0.001, x)) - 22.0 + coche.ventana[0] * 6.0
 	if vista != 0: _camara_fuera(dt)
 	_aparcado(dt)
 
@@ -540,7 +617,7 @@ func _aparcado(dt: float) -> void:
 			if not b.libre or b.nivel != (1 if f.en_garaje() else 0) or b.p.distance_to(c) > 1.6: continue
 			var u := Vector2(cos(b.a), sin(b.a)); var w := Vector2(-u.y, u.x); var d: Vector2 = c - b.p
 			var da := absf(wrapf(f.yaw - b.yaw, -PI / 2, PI / 2))
-			if absf(d.dot(w)) < b.w * 0.5 - 0.78 and absf(d.dot(u)) < (b.l - coche.f.LARGO_DEL - coche.f.LARGO_TRAS) * 0.5 + 0.30 and da < 0.14: bien = true; recto = rad_to_deg(da)
+			if absf(d.dot(w)) < b.w * 0.5 - 0.78 and absf(d.dot(u)) < maxf(0.45, (b.l - coche.f.LARGO_DEL - coche.f.LARGO_TRAS) * 0.5 + 0.30) and da < 0.14: bien = true; recto = rad_to_deg(da)
 	coche.aparcado = bien
 	if bien and not apar_antes:
 		t_apar += dt

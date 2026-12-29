@@ -60,7 +60,7 @@ func _input(e: InputEvent) -> void:
 		match d.q:
 			"volante":
 				var a := _ang(e.position); var g := wrapf(a - d.ang, -PI, PI); d.ang = a
-				if e.position.distance_to(c_vol) > r_vol * 0.25: coche.g_volante = clampf(coche.g_volante - g * GAN * coche.tope / deg_to_rad(430.0), -coche.tope, coche.tope)
+				if e.position.distance_to(c_vol) > r_vol * 0.25 and not coche.inclinar: coche.g_volante = clampf(coche.g_volante - g * GAN * coche.tope / deg_to_rad(430.0), -coche.tope, coche.tope)
 			"palanca": _lleva(d, e.position)
 			"": if not menu: mundo.mirar(e.relative * 0.0042 / u)
 		d.p = e.position; get_viewport().set_input_as_handled()
@@ -118,6 +118,15 @@ func _suelta_todo() -> void:
 	for d: Dictionary in dedos.values(): if d.has("h"): coche.soltar("Palanca", d.h)
 	dedos.clear()
 
+## Girar inclinando el teléfono como si fuera el volante: 50 grados son el tope.
+var _sg := -1.0; var _inc := 0.0
+func _inclinado(dt: float) -> void:
+	var g := Input.get_gravity(); if g.length() < 1.0: g = Input.get_accelerometer()
+	if g.length() < 1.0: return
+	if absf(g.y) > 3.0: _sg = signf(g.y)                  # según el aparato, la gravedad viene con un signo u otro
+	var a := rad_to_deg(asin(clampf(-g.x * _sg / g.length(), -1.0, 1.0))); a = signf(a) * maxf(0.0, absf(a) - 1.5); _inc = lerpf(_inc, a, 1.0 - exp(-dt * 14.0))
+	coche.g_volante = move_toward(coche.g_volante, -signf(_inc) * pow(clampf(absf(_inc) / 48.0, 0.0, 1.0), 1.3) * coche.tope, dt * 14.0)
+
 func _physics_process(dt: float) -> void:
 	var g := 0.0; var fr := 0.0; var em := -1.0; var vol := false; var pita := false
 	for i: int in dedos:
@@ -130,7 +139,8 @@ func _physics_process(dt: float) -> void:
 			"claxon": pita = true
 			"menu": coche.pantalla.mantener((d.p - r_menu.position) / r_menu.size, dt)
 	if pita: coche.claxon = true
-	gas = move_toward(gas, g, dt * (3.0 if g > gas else 7.0)); freno = move_toward(freno, fr, dt * (4.5 if fr > freno else 8.0)); coche.sujeto = vol
+	gas = move_toward(gas, g, dt * (3.0 if g > gas else 7.0)); freno = move_toward(freno, fr, dt * (4.5 if fr > freno else 8.0)); coche.sujeto = vol or coche.inclinar
+	if coche.inclinar and not menu: _inclinado(dt)
 	coche.f.gas = gas; coche.f.freno = freno
 	# con el dedo puesto, el pedal va donde diga el dedo; al levantarlo sube solo, despacio por el punto de fricción
 	if em >= 0.0: coche.f.embrague = move_toward(coche.f.embrague, em, dt * 8.0)

@@ -1,8 +1,9 @@
 shader_type spatial;
 // Ventanas y escaparates: marco, persiana, cortina e interior con fondo falso (se ve profundidad sin geometría).
-varying flat vec2 k; varying vec3 vt; varying vec2 tam;
+#include "res://shaders/noche.gdshaderinc"
+varying flat vec2 k; varying vec3 wp; varying vec3 wn; varying vec3 vt; varying vec2 tam;
 void vertex(){
-	k = UV2; vec3 T = normalize(vec3(NORMAL.z, 0.0, -NORMAL.x));
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = NORMAL; k = UV2; vec3 T = normalize(vec3(NORMAL.z, 0.0, -NORMAL.x));
 	vec3 v = VERTEX - (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz; vt = vec3(dot(v, T), -v.y, -dot(v, NORMAL));
 }
 float h(float x){ return fract(sin(x * 127.1) * 43758.5453); }
@@ -30,7 +31,9 @@ void fragment(){
 		float m = min(abs(fract(p.x / 1.35 + 0.5) - 0.5) * 1.35, abs(p.y - 0.30));
 		if (m < 0.028) { c = vec3(0.09); r = 0.4; brillo = 0.0; }
 	}
-	ALBEDO = c * (brillo > 0.5 ? 0.35 : 1.0); ROUGHNESS = r; SPECULAR = 0.62; METALLIC = 0.0;
-	EMISSION = brillo * c * vec3(1.0,0.93,0.80) * 0.55;
+	float luzi = 0.0;
+	if (k.x < 0.5 && noche > 0.1) { float e = h(k.y * 31.7); if (e < 0.40) { luzi = 1.0; c = (c * 1.6 + vec3(0.10)) * mix(vec3(1.0,0.66,0.34), vec3(1.0,0.85,0.62), h(k.y * 8.3)); } }
+	ALBEDO = c * (brillo > 0.5 || luzi > 0.5 ? 0.35 : 1.0); ROUGHNESS = r; SPECULAR = 0.62; METALLIC = 0.0;
+	EMISSION = brillo * c * vec3(1.0,0.93,0.80) * mix(0.55, 1.15, noche) + luzi * c * noche * 1.3 + c * luz_farolas(wp, wn) * (1.0 - brillo) * (1.0 - luzi);
 	AO = 0.8;
 }

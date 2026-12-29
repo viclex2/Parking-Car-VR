@@ -19,7 +19,7 @@ var BLANDO := 1.0           # suspensión: más = más balanceo
 var TRACCION := 0           # 0 delantera, 1 trasera
 const REL := {-1: -3.58, 0: 0.0, 1: 3.42, 2: 1.81, 3: 1.28, 4: 0.98, 5: 0.77}
 const INERCIA := 0.17
-const MU := 1.02            # agarre del asfalto seco
+var mu := 1.02              # agarre: 1.02 en seco, 0.72 lloviendo
 const G := 9.81
 
 func ficha(d: Dictionary) -> void:
@@ -64,6 +64,8 @@ var _cab := 0.0; var _bal := 0.0; var _sus := 0.0  # movimiento de la suspensió
 var hundido := [0.0, 0.0, 0.0, 0.0]                # recorrido de cada rueda respecto a la carrocería
 var moviles: Array = []       # coches del tráfico: {c, h, a, n, v}
 var ciudad := false
+var monte := false             # mapa con relieve: alturas de 16 bits, un punto por metro
+var alt_z0 := 0.0; var alt_z1 := 0.0
 var alturas: PackedByteArray; var alt_w := 0; var alt_h := 0; var alt_o := Vector2.ZERO; var alt_e := 0.125
 var RUEDAS: Array = [Vector2(-0.784, 1.304), Vector2(0.784, 1.304), Vector2(-0.784, -1.307), Vector2(0.784, -1.307)]
 
@@ -73,6 +75,8 @@ var bordillos: Array = []     # Rect2 (acera)
 var cercanas: Array = []
 var _t_cerca := 0.0
 
+var n_piso := 0
+var ult_choque: Dictionary = {}
 signal calado
 signal arrancado
 signal golpe(fuerza: float)
@@ -89,7 +93,7 @@ func eje_trasero() -> Vector2:
 	return pos - adelante() * EJE_T
 
 func en_garaje() -> bool:
-	return _piso < -1.6
+	return _piso < -1.6 and not ciudad
 
 func mundo(local: Vector2) -> Vector2:
 	# local.x = derecha, local.y = adelante
@@ -104,7 +108,14 @@ static func perfil_rampa(z: float) -> float:
 	if t < 28.0: return -(3.04 + 0.06 * (t - 24.0))
 	return -3.28
 
+## altura del terreno en el mapa con cuestas, interpolada entre los cuatro puntos vecinos
+func relieve(p: Vector2) -> float:
+	var x := clampf((p.x - alt_o.x) / alt_e, 0.0, alt_w - 1.001); var y := clampf((p.y - alt_o.y) / alt_e, 0.0, alt_h - 1.001); var ix := int(x); var iy := int(y); var i := (iy * alt_w + ix) * 2; var j := i + alt_w * 2
+	x -= ix; y -= iy
+	return alt_z0 + (alt_z1 - alt_z0) / 65535.0 * lerpf(lerpf(alturas.decode_u16(i), alturas.decode_u16(i + 2), x), lerpf(alturas.decode_u16(j), alturas.decode_u16(j + 2), x), y)
+
 func suelo(p: Vector2) -> float:
+	if monte: return relieve(p)
 	if ciudad:
 		var ix := int((p.x - alt_o.x) / alt_e); var iy := int((p.y - alt_o.y) / alt_e)
 		return 0.0 if ix < 0 or iy < 0 or ix >= alt_w or iy >= alt_h else alturas[iy * alt_w + ix] * 0.14 / 255.0
@@ -301,13 +312,13 @@ func _sub(h: float, pend: float) -> void:
 	var tr := clampf(MASA * ax * alto_cg / BATALLA, -0.42 * P, 0.42 * P)          # al frenar el peso se va delante
 	var Nf := P * lr / BATALLA - tr; var Nt := P * lf / BATALLA + tr
 	# motor: si pide más de lo que agarran las ruedas, patinan
-	var Nm := (Nt if TRACCION == 1 else Nf) * MU
+	var Nm := (Nt if TRACCION == 1 else Nf) * mu
 	if absf(F) > Nm: chirrido = maxf(chirrido, clampf((absf(F) - Nm) / Nm * 2.0, 0.0, 0.8)); F = signf(F) * Nm * 0.92
 	var mot := F
 	# pedal: primeros milímetros suaves, progresivo después; el servo reparte 68/32
 	var ped := presion * 0.50 + presion * presion * 0.50
 	var Bf := ped * P * 1.02 * 0.68; var Bt := ped * P * 1.02 * 0.32
-	var top_f := Nf * MU; var top_t := Nt * MU
+	var top_f := Nf * mu; var top_t := Nt * mu
 	if Bf > top_f * 0.97 or Bt > top_t * 0.97:
 		if absf(v) > 1.6: abs_on = true; chirrido = maxf(chirrido, 0.22)
 		_t_abs += h; var pulso := 0.93 + 0.05 * sin(_t_abs * TAU * 12.0)
@@ -376,7 +387,7 @@ func _resolver(np: Vector2, ny: float, fw: Vector2, iz: Vector2) -> bool:
 		hay = true; var n: Vector2 = peor[0]; p += n * (float(peor[1]) + 0.004)
 		var ve := fw * v + iz * vl; var vo: Vector2 = quien.get("v", Vector2.ZERO); var vn := (ve - vo).dot(n)
 		if vn < 0.0:
-			golpe.emit(-vn); toca_a.emit(quien)
+			ult_choque = quien; golpe.emit(-vn); toca_a.emit(quien)
 			ve -= n * vn * (1.12 if vn < -0.5 else 1.0)
 			ve *= 0.94                                     # roce contra la chapa
 			var brazo: Vector2 = (quien.c - k[0]); var lado := brazo.x * n.y - brazo.y * n.x

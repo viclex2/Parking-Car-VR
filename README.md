@@ -2,16 +2,16 @@
 
 Juego para aprender a aparcar y conducir, en realidad virtual o en la pantalla del móvil. Hecho con Godot 4.6.
 
-![Conduciendo por la ciudad](capturas/vr-ciudad.jpg)
+![Tráfico de la ciudad](capturas/ciudad.jpg)
 
 ## Descargar
 
-Versión **1.4**. Los archivos están en la carpeta [`descargas`](descargas).
+Versión **1.5**. Los archivos están en la carpeta [`descargas`](descargas).
 
 | Dónde vas a jugar | Archivo |
 |---|---|
-| PC con Windows (gafas VR por cable o wifi, o sin gafas) | [`ParkingCarVR-PC.zip`](https://github.com/viclex2/Parking-Car-VR/raw/main/descargas/ParkingCarVR-PC.zip) (260 MB) |
-| Meta Quest 3 sin PC | [`ParkingCarVR-Android-Quest.apk`](https://github.com/viclex2/Parking-Car-VR/raw/main/descargas/ParkingCarVR-Android-Quest.apk) (221 MB) |
+| PC con Windows (gafas VR por cable o wifi, o sin gafas) | [`ParkingCarVR-PC.zip`](https://github.com/viclex2/Parking-Car-VR/raw/main/descargas/ParkingCarVR-PC.zip) (267 MB) |
+| Meta Quest 3 sin PC | [`ParkingCarVR-Android-Quest.apk`](https://github.com/viclex2/Parking-Car-VR/raw/main/descargas/ParkingCarVR-Android-Quest.apk) (235 MB) |
 | Teléfono o tableta Android | [`ParkingCarVR-Android-Quest.apk`](https://github.com/viclex2/Parking-Car-VR/raw/main/descargas/ParkingCarVR-Android-Quest.apk) (el mismo) |
 
 El APK mira al arrancar si hay gafas: si las hay entra en VR y, si no, muestra los controles táctiles.
@@ -22,13 +22,25 @@ El APK mira al arrancar si hay gafas: si las hay entra en VR y, si no, muestra l
 
 ## Qué hay
 
+| | |
+|---|---|
+| ![Noche con lluvia](capturas/noche-lluvia.jpg) | ![Carretera](capturas/carretera.jpg) |
+| ![Autoescuela](capturas/autoescuela.jpg) | ![Camión](capturas/camion.jpg) |
+
 - **Aparcamientos:** súper (batería y espiga), calle (en línea) y garaje subterráneo.
-- **Ciudad:** semáforos, rotondas, cedas el paso y tráfico que respeta las normas. Conduces a tu aire.
-- **5 coches:** Skoda Kamiq, Suzuki Swift, Mercedes CLA, Ford Mustang y Hyundai Kona, en 8 colores.
+- **Ciudad:** semáforos, rotondas, pasos de cebra con peatones y tráfico que respeta las normas (coches, motos, autobús, taxi…).
+- **Carretera con cuestas:** 2,6 km para llegar a quinta, y una rampa del 10 % para practicar el arranque.
+- **Autoescuela:** diez ejercicios con flechas en el suelo, nota del 0 al 10 y repetición desde arriba. Es opcional: fuera de ella no se puntúa nada.
+- **Multijugador en la misma red:** PC, Quest 3 y Android juntos, hasta 8. Uno crea la partida y a los demás les sale en la pantalla del coche, en *En red*.
+- **Día, anochecer o noche; despejado, nublado o lluvia.** Lloviendo el coche agarra menos y hacen falta los limpiaparabrisas.
+- **6 vehículos inventados:** Urbio Cross, Pulga 1.2, Lince Berlina, Centella V8, Atalaya y el camión Mula 35, cada uno con su motor. Los golpes se ven en la chapa y se pueden reparar.
 - **Tres formas de cambiar:** con embrague, marchas sin embrague y automático.
 - **Interior manejable con las manos en VR:** volante, palanca, freno de mano, llave, luces, espejos y pantalla.
 - **Ayudas:** espejos que funcionan, cámara trasera y sensores. La cámara y los sensores se pueden quitar.
 - **Volante USB en PC:** los HORI se detectan solos; los demás se configuran una vez.
+- **Palanca casera con Arduino** (PC): programa y puente en [`arduino`](arduino).
+
+Para jugar en red hacen falta la misma wifi y la misma versión en todos. En Windows, permite el juego en el cortafuegos la primera vez.
 
 ## Controles
 
@@ -44,6 +56,7 @@ El APK mira al arrancar si hay gafas: si las hay entra en VR y, si no, muestra l
 | Embrague / Sin embr. / Auto | Cambia el tipo de marchas |
 | Dentro / Detrás / Arriba | Cambia la vista |
 | Arrastrar por el centro | Mirar alrededor |
+| Menú > Conducción > *Girar inclinando el móvil* | El teléfono hace de volante |
 
 Para salir: botón naranja (arrancar), embrague pisado, 1ª, quita la **P** y suelta el embrague despacio mientras das gas.
 
@@ -59,22 +72,20 @@ Abre la carpeta `game` con Godot 4.6 y exporta con el perfil *Windows*. Para el 
 
 ## Créditos
 
-Los modelos y las texturas son de otras personas. Están modificados para el juego (recortados, simplificados y repintados) y conservan su licencia.
+Los modelos y las texturas son de otras personas. Están modificados para el juego (recortados, simplificados, repintados, sin emblemas y con nombres inventados) y conservan su licencia.
 
-| Qué | Autor | Licencia |
+| Modelo original | Autor | Licencia |
 |---|---|---|
-| Skoda Kamiq GT 2020, Hyundai Kona | RADMATTER12 | CC BY |
-| Mercedes CLA | RADMATTER12 | CC BY-SA |
-| Suzuki Swift | CasacadeOperations | CC BY |
-| Ford Mustang ROUSH | \_the.render.box\_ | CC BY |
-| Seat León, Volkswagen Golf 2017 | ArnaudGaidon | CC BY |
-| Seat Arosa | Blas.Flores | CC BY |
-| Skoda Fabia | straton.geo | CC BY |
-| Peugeot 3008 | David_Holiday | CC BY |
-| Dodge Caliber | huangjinxiu155 | CC BY |
-| Golf R32 | nickbroad | CC BY |
-| Texturas, césped, cielo, árbol, farola y barrera | Poly Haven | CC0 |
+| Skoda Kamiq GT 2020, Hyundai Kona (para conducir) | RADMATTER12 | CC BY |
+| Mercedes CLA (para conducir) | RADMATTER12 | CC BY-SA |
+| Suzuki Swift (para conducir) | CasacadeOperations | CC BY |
+| Ford Mustang ROUSH (para conducir) | \_the.render.box\_ | CC BY |
+| LCT 3000, camión (para conducir) | DanielZhabotinsky | CC BY |
+| Generic passenger car pack y Generic civil service vehicles pack (tráfico y aparcados) | comrade1280 | CC BY |
+| Vintage Scooter | sanchibbo | CC BY |
+| Personas y animaciones (Microsoft Rocketbox) | Microsoft, © 2020 | MIT |
+| Texturas, césped, cielos, árbol, farola y barrera | Poly Haven | CC0 |
 | Manos (Godot XR Tools) | Miodrag Sejic | CC0 |
 | Motor y complemento OpenXR | Godot Engine y Godot OpenXR Vendors | MIT |
 
-Los coches se publicaron en Sketchfab. Las marcas son de sus dueños y este juego no tiene relación con ellas.
+Los modelos de vehículos se publicaron en Sketchfab. Las marcas de los modelos originales son de sus dueños y este juego no tiene relación con ellas.

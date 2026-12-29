@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode ambient_light_disabled;
 #define EXT 1
+#include "res://shaders/noche.gdshaderinc"
 uniform sampler2D tex_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tex_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tex_a : filter_linear_mipmap, repeat_enable;
@@ -36,6 +37,12 @@ void fragment(){
 	}
 	if(banda==1){ float h=wp.y+3.28; if(h<1.05){c=mix(c,vec3(0.06,0.16,0.27)*(0.7+0.6*c.g),0.92);r=0.45;} else if(h<1.17){c=mix(c,vec3(0.85,0.85,0.82),0.9);} }
 	if(banda==2){ float h=wp.y+3.28; if(h<1.0){ float s=step(0.5,fract((h+ (wp.x+wp.z))*2.2)); c=mix(vec3(0.75,0.52,0.03),vec3(0.03),s)*(0.6+0.7*c.g);r=0.5;} else if(h>1.5&&h<2.0){c=vec3(0.78,0.78,0.75);} }
+	if(mojado>0.01&&n.y>0.8){ float ch=charcos(wp.xz); float m=mojado*smoothstep(5.0,0.0,wp.y); c*=mix(1.0,0.58,m); r=mix(r,mix(0.46,min(0.40,0.06+length(VERTEX)*0.012),ch),m); NORMAL=normalize(mix(NORMAL,(VIEW_MATRIX*vec4(n,0.0)).xyz,ch*m));
+#ifndef MOVIL
+		if(lluvia>0.1&&length(VERTEX)<9.0){ vec2 o=ondas(wp.xz,TIME)*0.25*lluvia*smoothstep(9.0,3.0,length(VERTEX)); NORMAL=normalize(NORMAL+(VIEW_MATRIX*vec4(o.x,0.0,o.y,0.0)).xyz); }
+#endif
+	}
 	ALBEDO=c; ROUGHNESS=r; METALLIC=metal; SPECULAR=0.4;
-	EMISSION=c*texture(luz,UV2).rgb*fuerza_luz*ao;
+	EMISSION=c*texture(luz,UV2).rgb*fuerza_luz*ao*(1.0-noche*0.975)*(1.0-nublado*0.12);
+	if(noche>0.01) EMISSION+=c*luz_farolas(wp,n)*mix(1.0,ao,0.6);
 }

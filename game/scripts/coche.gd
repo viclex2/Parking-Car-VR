@@ -2,7 +2,7 @@ class_name Coche
 extends Node3D
 ## Coche conducible: carga cualquiera de los modelos y les da vida a sus piezas, luces, sonidos, espejos y pantalla.
 
-const AUTOS := ["kamiq", "swift", "cla", "mustang", "kona"]
+const AUTOS := ["kamiq", "swift", "cla", "mustang", "kona", "camion"]
 var OJO := Vector3(-0.337, 1.27, 0.12)
 var auto := ""; var ficha: Dictionary = {}; var modelo: Node3D; var extra: Array = []
 const TOPES := [540.0, 430.0, 320.0]      # grados a cada lado: precisa, normal, rápida
@@ -17,6 +17,7 @@ var m: Dictionary = {}                   # nombre -> nodo
 var base: Dictionary = {}                # nombre -> transform inicial
 var g_volante := 0.0                     # ángulo del volante (rad, + = izquierda)
 var sujeto := false                      # lo sujeta un dedo en la pantalla del teléfono
+var inclinar := false                    # se gira inclinando el teléfono
 var volante_externo := false             # lo mueve un volante USB
 var grados_usb := 270.0
 var agarres: Dictionary = {}             # id -> Array de manos
@@ -43,6 +44,8 @@ var sensores := {"tras": [9.0, 9.0, 9.0], "del": [9.0, 9.0, 9.0]}
 var _t_bip := 0.0; var _t_sens := 0.0
 var aviso := ""; var t_aviso := 0.0
 var aparcado := false
+var de_noche := false
+var sombra: MeshInstance3D
 var golpes := 0
 var capa := -1
 var _vel_vol := 0.0
@@ -52,13 +55,13 @@ var ver_camara := true
 var al_tocar: Callable = func(_c): pass
 var haptica: Callable = func(_mano, _fuerza, _dur): pass
 var _trinq := 0; var _rasca := 0.0; var _pal_antes := 0
-var mat_piel: Array = []
+var mat_piel: Array = []; var mat_luna: Array = []; var _t_seco := 9.0
 
 func _ready() -> void:
 	espejos = Espejos.new(); espejos.coche = self
 	_pantallas(); _luces()
 	montar("kamiq"); add_child(espejos)
-	_sonidos()
+	_sonidos(); _motor_propio()
 	f.calado.connect(func(): suena("calado"); avisar("¡Se ha calado! Gira la llave otra vez"); _vibra_todas(0.8, 0.3))
 	f.arrancado.connect(func(): avisar("Motor en marcha"))
 	f.golpe.connect(_al_golpear); f.toca_a.connect(func(q): al_tocar.call(q))
@@ -74,12 +77,14 @@ func montar(n: String) -> void:
 	for h: Array in agarres.values(): h.clear()
 	if modelo: remove_child(modelo); modelo.queue_free()
 	for x: Node in extra: x.queue_free()
-	extra.clear(); mat_amb.clear(); m = {}; base = {}
+	extra.clear(); mat_amb.clear(); mat_luna.clear(); m = {}; base = {}
 	modelo = (load("res://assets/auto_%s.glb" % n) as PackedScene).instantiate(); add_child(modelo)
 	for q in modelo.find_children("*", "MeshInstance3D", true, false):
 		m[String(q.name)] = q; base[String(q.name)] = q.transform
+	if sombra: sombra.scale = Vector3(float(ficha.ancho) / 0.9, 1, (float(ficha.largo_del) + float(ficha.largo_tras)) / 4.41)
 	OJO = _v3(ficha.ojo); ARO = ficha.aro; f.ficha(ficha)
-	_materiales(); _colocar_luces(); _poner_pantallas()
+	_motor_propio(); reparar()
+	_materiales(); _colocar_luces(); _poner_pantallas(); _emblemas(); _plumas()
 	espejos.enganchar(); pantalla.asiento = Vector3.ZERO
 	capa = -1; f.marcha = 0; pal = Vector2.ZERO; g_volante = 0.0; ventana = [0.0, 0.0]; vent_dir = [0, 0]
 	# sombra: una silueta sencilla en vez de los 170.000 triángulos del coche
@@ -98,7 +103,7 @@ func _vibra_todas(a: float, d: float) -> void:
 
 func _al_golpear(v: float) -> void:
 	if v > 0.15:
-		golpes += 1
+		golpes += 1; _abollar(v)
 		suena("golpe", clampf(-16.0 + v * 9.0, -16.0, 3.0)); avisar("Has tocado algo")
 	_vibra_todas(clampf(v, 0.2, 1.0), 0.18)
 
@@ -116,7 +121,7 @@ func _vidrio(col: Color) -> StandardMaterial3D:
 	var s := _std(col, 0.02); s.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; s.metallic_specular = 0.5; s.cull_mode = BaseMaterial3D.CULL_BACK; return s
 
 func _materiales() -> void:
-	mat_pintura = ShaderMaterial.new(); mat_pintura.shader = Equipo.sh("pintura")
+	mat_pintura = ShaderMaterial.new(); mat_pintura.shader = Equipo.sh("pintura"); _pasar_danos()
 	mat_trasera = ShaderMaterial.new(); mat_trasera.shader = Equipo.sh("pilotos")
 	mat_piloto = _std(Color(0.55, 0.02, 0.015), 0.18); mat_piloto.emission_enabled = true; mat_piloto.emission = Color(1, 0.03, 0.02); mat_piloto.emission_energy_multiplier = 0.0
 	mat_faro = _std(Color(0.75, 0.76, 0.78), 0.12, 0.9); mat_faro.emission_enabled = true; mat_faro.emission = Color(1, 0.97, 0.9); mat_faro.emission_energy_multiplier = 0.0
@@ -181,7 +186,29 @@ func _materiales() -> void:
 			mi.set_surface_override_material(i, hechos[nm])
 
 func _luna() -> ShaderMaterial:
-	var s := ShaderMaterial.new(); s.shader = Equipo.sh("luna"); return s
+	var s := ShaderMaterial.new(); s.shader = Equipo.sh("luna"); mat_luna.append(s); return s
+
+## Limpiaparabrisas: los de serie o, si el modelo no trae, dos brazos hechos aquí. El cristal sabe por dónde barren.
+func _plumas() -> void:
+	var i := 0
+	for d: Dictionary in ficha.get("plumas", []):
+		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var l: float = d.l
+		for q in [[Vector3(l * 0.33, 0.012, 0), Vector3(l * 0.70, 0.010, 0.014)], [Vector3(l * 0.62, 0.002, 0.004), Vector3(l * 0.76, 0.012, 0.008)], [Vector3(0, 0.008, 0), Vector3(0.036, 0.022, 0.036)]]:
+			var b := BoxMesh.new(); b.size = q[1]; st.append_from(b, 0, Transform3D(Basis(), q[0]))
+		var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = _std(Color(0.035, 0.035, 0.038), 0.55); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var x := _v3(d.x).normalized(); var n := _v3(d.n).normalized(); mi.transform = Transform3D(Basis(x, n, x.cross(n)).orthonormalized(), _v3(d.p)); mi.name = ["PlumaIzq", "PlumaDer"][i]
+		add_child(mi); extra.append(mi); m[String(mi.name)] = mi; base[String(mi.name)] = mi.transform; i += 1
+	var P := []; var X := []; var Z := []; var L := PackedFloat32Array()
+	for k in ["PlumaIzq", "PlumaDer"]:
+		if not m.has(k): P.append(Vector3.ZERO); X.append(Vector3.RIGHT); Z.append(Vector3.UP); L.append(0.0); continue
+		var ab: AABB = m[k].mesh.get_aabb(); var pu := Vector3(ab.position.x if absf(ab.position.x) > ab.end.x else ab.end.x, 0, 0); var b: Transform3D = base[k]
+		var x := (b.basis * pu).normalized(); var n := (b.basis * Vector3.UP).normalized(); P.append(b.origin); X.append(x); Z.append(x.cross(n)); L.append(pu.length() * 1.01)
+	for s in mat_luna: s.set_shader_parameter("pluma_p", P); s.set_shader_parameter("pluma_x", X); s.set_shader_parameter("pluma_z", Z); s.set_shader_parameter("pluma_l", L)
+
+func poner_gotas(g: float) -> void:
+	for s: ShaderMaterial in mat_luna:
+		s.set_shader_parameter("gotas", g)
+		if g > 0.0: s.set_shader_parameter("fase", t_limpia); s.set_shader_parameter("periodo", 1.5 if limpia < 2 else 0.95); s.set_shader_parameter("resto", _t_seco); s.set_shader_parameter("barriendo", 1.0 if _t_seco < 3.0 else 0.0)
 
 func pintar(c: Color) -> void:
 	mat_pintura.set_shader_parameter("color", c.linear_to_srgb())
@@ -203,6 +230,29 @@ func _colocar_luces() -> void:
 		var q := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 0.035; sm.height = 0.07; sm.radial_segments = 12; sm.rings = 6; q.mesh = sm
 		var mt := _std(Color(0.8, 0.35, 0.02), 0.3); mt.emission_enabled = true; mt.emission = Color(1, 0.45, 0.02); mt.emission_energy_multiplier = 0.0
 		q.material_override = mt; q.position = _v3(ficha.inter[i]); q.visible = false; add_child(q); mat_amb.append([mt, q]); extra.append(q)
+
+## Emblema propio (un aro con una flecha) en el morro, el portón, el volante y los bujes: los coches son inventados.
+func _emblema(padre: Node3D, xf: Transform3D, r: float, flecha := true) -> void:
+	var n := Node3D.new(); padre.add_child(n); n.transform = xf; extra.append(n)
+	var cr := _std(Color(0.80, 0.81, 0.83), 0.18, 1.0); var ng := _std(Color(0.02, 0.022, 0.026), 0.12)
+	var pon := func(me: Mesh, t: Transform3D, mt: Material): var q := MeshInstance3D.new(); q.mesh = me; q.transform = t; q.material_override = mt; q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; q.visibility_range_end = 25.0; n.add_child(q)
+	for d in [[r, 0.006, cr], [r * 0.84, 0.0075, ng]]:
+		var c := CylinderMesh.new(); c.top_radius = d[0]; c.bottom_radius = d[0]; c.height = d[1]; c.radial_segments = 28; c.rings = 1; pon.call(c, Transform3D(Basis(), Vector3(0, d[1] * 0.5, 0)), d[2])
+	if flecha:
+		var b := BoxMesh.new(); b.size = Vector3(r * 0.22, 0.010, r * 1.05)
+		for l in [-1.0, 1.0]: pon.call(b, Transform3D(Basis(Vector3.UP, l * 0.52), Vector3(l * r * 0.27, 0.005, r * 0.04)), cr)
+
+func _emblemas() -> void:
+	var e: Dictionary = ficha.get("emblema", {})
+	if e.is_empty(): return
+	# el eje Y del emblema mira hacia fuera y su -Z hacia arriba
+	if not e.morro.is_empty(): _emblema(self, Transform3D(Basis(Vector3.LEFT, Vector3.FORWARD, Vector3.DOWN), _v3(e.morro)), 0.052)
+	if not e.cola.is_empty(): _emblema(self, Transform3D(Basis(Vector3.RIGHT, Vector3.BACK, Vector3.DOWN), _v3(e.cola)), 0.045)
+	if e.volante > 0.0: _emblema(m["Volante"], Transform3D(Basis(), Vector3(0, float(e.get("volante_y", 0.03)), 0)), e.volante)
+	if e.buje == 0.0: return
+	for q in ["RuedaDI", "RuedaDD", "RuedaTI", "RuedaTD"]:
+		var s := -1.0 if q.ends_with("I") else 1.0; var x: float = absf(e.buje) - absf(m[q].position.x)
+		_emblema(m[q], Transform3D(Basis(Vector3.BACK, -s * PI * 0.5), Vector3(s * (x - 0.004), 0, 0)), 0.032, false)
 
 func _pantallas() -> void:
 	vp_cuadro = SubViewport.new(); vp_cuadro.size = Vector2i(768, 311); vp_cuadro.disable_3d = true; vp_cuadro.render_target_update_mode = SubViewport.UPDATE_ONCE; add_child(vp_cuadro)
@@ -228,6 +278,44 @@ func _sonidos() -> void:
 
 func suena(n: String, db := 0.0, tono := 1.0) -> void:
 	var p: AudioStreamPlayer = snd[n]; p.volume_db = db; p.pitch_scale = tono; p.play()
+
+## cada coche lleva su propio motor
+func _motor_propio() -> void:
+	for q in ["bajo", "alto"]:
+		var p: AudioStreamPlayer = snd.get("motor_" + q)
+		if p == null: continue
+		var w: AudioStreamWAV = (load("res://sonidos/motor_%s_%s.wav" % [auto, q]) as AudioStreamWAV).duplicate(); w.loop_mode = AudioStreamWAV.LOOP_FORWARD; w.loop_end = w.data.size() / 2; p.stream = w; p.play()
+
+# ------------------------------------------------------------------ golpes en la chapa
+var danos: Array = []                    # Vector4: sitio en el coche y fuerza (0..1)
+func _abollar(fuerza: float) -> void:
+	var k := f.caja_coche(f.pos, f.yaw); var q: Dictionary = f.ult_choque; var mejor := -1e9; var p := Vector2.ZERO
+	if q.is_empty(): return
+	var u := Vector2.from_angle(q.a); var w := Vector2(-u.y, u.x); var L := f.LARGO_DEL; var T := f.LARGO_TRAS; var A := f.ANCHO
+	for i in 28:                         # punto del contorno que más se mete en el obstáculo
+		var t := i / 28.0 * 4.0; var s := fmod(t, 1.0); var c: Vector2
+		match int(t):
+			0: c = Vector2(lerpf(-A, A, s), L)
+			1: c = Vector2(A, lerpf(L, -T, s))
+			2: c = Vector2(lerpf(A, -A, s), -T)
+			_: c = Vector2(-A, lerpf(-T, L, s))
+		var d: Vector2 = f.mundo(c) - q.c; var pr := minf(q.h.x - absf(d.dot(u)), q.h.y - absf(d.dot(w)))
+		if pr > mejor: mejor = pr; p = c
+	var v := clampf((fuerza - 0.35) * 0.22, 0.0, 1.0)
+	if v <= 0.0: return
+	var n := Vector4(p.x, randf_range(0.42, 0.72), -p.y, v)
+	for i in danos.size():
+		var o: Vector4 = danos[i]
+		if Vector2(o.x - n.x, o.z - n.z).length() < 0.55: danos[i] = Vector4(o.x, o.y, o.z, minf(1.0, o.w + v * 0.6)); _pasar_danos(); return
+	danos.append(n); if danos.size() > 8: danos.pop_front()
+	_pasar_danos()
+
+func _pasar_danos() -> void:
+	if mat_pintura == null: return
+	var L := danos.duplicate(); while L.size() < 8: L.append(Vector4.ZERO)
+	mat_pintura.set_shader_parameter("danos", L); mat_pintura.set_shader_parameter("n_danos", danos.size())
+
+func reparar() -> void: danos.clear(); _pasar_danos()
 
 func _bucle(n: String, on: bool, db := 0.0) -> void:
 	var p: AudioStreamPlayer = snd[n]
@@ -542,7 +630,7 @@ func _process(dt: float) -> void:
 		if vent_dir[i] != 0:
 			ventana[i] = clampf(ventana[i] + vent_dir[i] * dt * 0.33, 0.0, 1.0)
 			if ventana[i] == 0.0 or ventana[i] == 1.0: vent_dir[i] = 0
-		m[n].transform = base[n].translated(Vector3((-0.155 if i == 0 else 0.155) * ventana[i], -0.44 * ventana[i], 0)); m[n].visible = ventana[i] < 0.97
+		m[n].transform = base[n].translated(Vector3((-1.0 if i == 0 else 1.0) * float(ficha.get("vent_x", 0.155)) * ventana[i], -0.44 * ventana[i], 0)); m[n].visible = ventana[i] < 0.97
 	_bucle("elevalunas", vent_dir[0] != 0 or vent_dir[1] != 0, -20.0)
 	var gd := f.direccion * f.GIRO_MAX
 	for d in [["RuedaDI", gd, 0], ["RuedaDD", gd, 1], ["RuedaTI", 0.0, 2], ["RuedaTD", 0.0, 3]]:
@@ -562,7 +650,7 @@ func _process(dt: float) -> void:
 		elif _giro_int and g < 0.06: interm = 0; _giro_int = false; suena("boton", -12.0)
 	# luces
 	var on := luces == 2
-	for l: SpotLight3D in focos: l.visible = on; l.light_energy = 9.0 if largas else 5.0; l.rotation.x = 0.0 if largas else -0.075
+	for l: SpotLight3D in focos: l.visible = on; l.light_energy = (11.0 if largas else 5.5) if de_noche else (9.0 if largas else 5.0); l.spot_range = (70.0 if largas else 42.0) if de_noche else 28.0; l.rotation.x = 0.0 if largas else -0.065
 	mat_faro.emission_energy_multiplier = 3.0 if on else (0.6 if luces == 1 else 0.0)
 	var fr := f.freno > 0.05 and llave >= 1.0
 	mat_piloto.emission_energy_multiplier = 4.0 if fr else (0.8 if luces > 0 else 0.0); mat_trasera.set_shader_parameter("encendido", 5.0 if fr else (1.0 if luces > 0 else 0.0)); foco_freno.visible = fr
@@ -573,6 +661,8 @@ func _process(dt: float) -> void:
 		if t_limpia <= 0.0: suena("limpia", -16.0)
 		t_limpia += dt / per
 		if t_limpia >= 1.0: t_limpia = 0.0
+		_t_seco = 0.0
+	else: _t_seco += dt
 	var a := (0.5 - 0.5 * cos(t_limpia * TAU))
 	for n in ["PlumaIzq", "PlumaDer"]: if m.has(n): m[n].transform = base[n] * Transform3D(Basis(Vector3.UP, -a * deg_to_rad(78.0)), Vector3(0, a * 0.006, 0))
 	_audio(dt)
@@ -587,7 +677,7 @@ func _audio(dt: float) -> void:
 	var carga := clampf(f.gas * 0.7 + f.agarre * f.gas * 0.4, 0.0, 1.0)
 	var x := smoothstep(1300.0, 3400.0, r)
 	var b: AudioStreamPlayer = snd["motor_bajo"]; var h: AudioStreamPlayer = snd["motor_alto"]
-	var tn: float = ficha.fis.tono
+	var tn := 1.0
 	b.pitch_scale = clampf(r / 1000.0 * tn, 0.15, 4.0); h.pitch_scale = clampf(r / 3000.0 * tn, 0.15, 3.0)
 	var vol = lerpf(-15.0, -5.0, carga) + ventana[0] * 2.0
 	b.volume_db = (vol + linear_to_db(maxf(0.001, 1.0 - x))) if viva else -80.0
