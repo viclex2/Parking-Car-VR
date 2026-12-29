@@ -1,0 +1,10 @@
+.godot/
+build/
+out/
+android/
+*.keystore
+*.jks
+clave.env
+*.apk
+*.pck
+*.exe

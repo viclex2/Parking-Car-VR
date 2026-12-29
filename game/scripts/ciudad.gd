@@ -1,0 +1,92 @@
+class_name Ciudad
+extends Node3D
+## La ciudad: calles, edificios, árboles, semáforos y coches aparcados. El tráfico va en trafico.gd.
+var mundo: Node3D
+var d: Dictionary = {}
+var trafico: Trafico
+var plazas: Array = []
+var cajas_fijas: Array = []
+var coches_n: Array = []
+var alturas: PackedByteArray
+var luces: Dictionary = {}        # "x,y" -> [[rojo, ámbar, verde] fase 0, [..] fase 1]
+var t_sem := 0.0
+
+func montar() -> void:
+	d = JSON.parse_string(FileAccess.get_file_as_string("res://assets/ciudad.json"))
+	alturas = FileAccess.get_file_as_bytes("res://assets/ciudad_alturas.bin")
+	var kit := ShaderMaterial.new(); kit.shader = Equipo.sh("ciudad")
+	for k in ["c", "n", "a"]: kit.set_shader_parameter("pila_" + k, load("res://tex/pila_%s.png" % {"c": "diff", "n": "nor", "a": "arm"}[k]))
+	kit.set_shader_parameter("luz", load("res://assets/ciudad_luz.png")); kit.set_shader_parameter("luz_caja", Vector4(d.luz[0], d.luz[1], d.luz[2], d.luz[3]))
+	var pin := kit.duplicate(); pin.render_priority = 1
+	var rot := StandardMaterial3D.new(); rot.albedo_texture = load("res://tex/rotulos.png"); rot.roughness = 0.45; rot.emission_enabled = true; rot.emission_texture = rot.albedo_texture; rot.emission_energy_multiplier = 0.12; rot.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var sen := rot.duplicate(); sen.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED; sen.emission_energy_multiplier = 0.05
+	var vid := ShaderMaterial.new(); vid.shader = Equipo.sh("vidrio_ciudad")
+	var rej := ShaderMaterial.new(); rej.shader = Equipo.sh("reja")
+	var M := {"kit": kit, "pintura": pin, "rotulo": rot, "senal": sen, "vidrio": vid, "reja": rej}
+	var g: Node3D = (load("res://assets/ciudad.glb") as PackedScene).instantiate()
+	for mi: MeshInstance3D in g.find_children("*", "MeshInstance3D", true, false):
+		var n := String(mi.name).get_slice("_", 0); mi.get_parent().remove_child(mi); mi.owner = null; add_child(mi); mi.layers = 1
+		if n == "sombra": mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; continue
+		mi.set_surface_override_material(0, M[n]); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if n == "reja": mi.visibility_range_end = Equipo.lejos(75.0)
+		if n == "senal": mi.visibility_range_end = Equipo.lejos(130.0)
+	g.free()
+	for o: Array in d.obs: cajas_fijas.append({"c": Vector2(o[0], -o[1]), "h": Vector2(o[2], o[3]), "a": -o[4], "n": 0})
+	for t: Array in d.arbol: mundo.arbol(self, Vector3(t[0], t[2] - 0.05, -t[1]), fposmod(t[0] * 1.7 + t[1], TAU), t[3])
+	for t: Array in d.farola: mundo.farola(self, Vector3(t[0], t[2], -t[1]), t[3], 1.15 if t.size() < 5 else 1.35)
+	for b: Dictionary in d.bays:
+		plazas.append({"p": Vector2(b.x, -b.y), "a": -float(b.h), "w": float(b.w), "l": float(b.l), "t": b.t, "zona": "ciudad", "nivel": 0, "libre": true, "yaw": float(b.h) - PI / 2})
+	_semaforos()
+	trafico = Trafico.new(); trafico.ciudad = self; add_child(trafico); trafico.preparar()
+
+# ------------------------------------------------------------------ semáforos
+func _semaforos() -> void:
+	var negro := StandardMaterial3D.new(); negro.albedo_color = Color(0.03, 0.035, 0.03); negro.roughness = 0.5
+	var gris := StandardMaterial3D.new(); gris.albedo_color = Color(0.36, 0.38, 0.36); gris.roughness = 0.45; gris.metallic = 0.4
+	for s: Array in d.semaforos:
+		var k := "%d,%d" % [s[4], s[5]]; var fase := int(s[3])
+		if not luces.has(k): luces[k] = [_tres(), _tres()]
+		var n := Node3D.new(); n.position = Vector3(s[0], 0.14, -s[1]); n.rotation.y = s[2] - PI / 2 + PI; add_child(n)     # mira hacia el coche que llega
+		var add := func(me: Mesh, p: Vector3, m: Material) -> MeshInstance3D: var q := MeshInstance3D.new(); q.mesh = me; q.position = p; q.material_override = m; q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.add_child(q); return q
+		var c := CylinderMesh.new(); c.top_radius = 0.05; c.bottom_radius = 0.065; c.height = 3.4; c.radial_segments = 10; c.rings = 1; add.call(c, Vector3(0, 1.7, 0), gris)
+		for alto in [[2.95, 1.0], [1.55, 0.42]]:            # cabeza grande y repetidor a la altura del coche
+			var e: float = alto[1]; var b := BoxMesh.new(); b.size = Vector3(0.30, 0.86, 0.20) * e; add.call(b, Vector3(0, alto[0], 0.10 * e + 0.05), negro)
+			for i in 3:
+				var l := CylinderMesh.new(); l.top_radius = 0.10 * e; l.bottom_radius = 0.10 * e; l.height = 0.012; l.radial_segments = 18; l.rings = 1
+				var q: MeshInstance3D = add.call(l, Vector3(0, alto[0] + (0.27 - i * 0.27) * e, 0.205 * e + 0.05), luces[k][fase][i]); q.rotation.x = PI / 2
+				var v := BoxMesh.new(); v.size = Vector3(0.24, 0.012, 0.16) * e; add.call(v, Vector3(0, alto[0] + (0.385 - i * 0.27) * e, 0.27 * e + 0.05), negro)
+
+func _tres() -> Array:
+	var r := []
+	for c in [Color(1, 0.05, 0.03), Color(1, 0.55, 0.03), Color(0.05, 1, 0.42)]:
+		var m := StandardMaterial3D.new(); m.albedo_color = Color(c.r, c.g, c.b) * 0.10; m.roughness = 0.3; m.emission_enabled = true; m.emission = c; m.emission_energy_multiplier = 0.0; r.append(m)
+	return r
+
+const VERDE := 13.0; const AMBAR := 3.0; const ROJO := 1.6
+## 0 rojo, 1 ámbar, 2 verde
+func estado(k: String, fase: int) -> int:
+	var c := (VERDE + AMBAR + ROJO); var t := fposmod(t_sem + float(k.hash() % 100) * 0.13, c * 2.0)
+	if int(t / c) != fase: return 0
+	t = fposmod(t, c); return 2 if t < VERDE else (1 if t < VERDE + AMBAR else 0)
+
+func _process(dt: float) -> void:
+	if not visible: return
+	t_sem += dt
+	for k: String in luces:
+		for f in 2:
+			var e := estado(k, f)
+			for i in 3: (luces[k][f][i] as StandardMaterial3D).emission_energy_multiplier = 4.5 if i == e else 0.0      # 0 rojo, 1 ámbar, 2 verde
+
+# ------------------------------------------------------------------ coches aparcados
+func barajar() -> void:
+	for n in coches_n: n.queue_free()
+	coches_n.clear()
+	var r: Dictionary = mundo.colocar_aparcados(plazas, self, coches_n, 0.80)
+	mundo.coche.f.cajas = cajas_fijas + r.cajas; mundo.coche.f.actualizar_cercanas()
+	trafico.repartir()
+
+func activar(si: bool) -> void:
+	visible = si; process_mode = Node.PROCESS_MODE_INHERIT if si else Node.PROCESS_MODE_DISABLED
+	var f: Fisica = mundo.coche.f; f.ciudad = si; f.moviles = trafico.cajas if si else []
+	if si: f.alturas = alturas; f.alt_o = Vector2(d.alt[0], d.alt[1]); f.alt_e = d.alt[2]; f.alt_w = int(d.alt[3]); f.alt_h = int(d.alt[4])
+	for q in trafico.sonidos: if si and not q.playing: q.play()
