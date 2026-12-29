@@ -6,13 +6,13 @@ Juego para aprender a aparcar y conducir, en realidad virtual o en la pantalla d
 
 ## Descargar
 
-Todo está en la página de [**Releases**](../../releases/latest).
+Versión **1.4**. Los archivos están en la carpeta [`descargas`](descargas).
 
 | Dónde vas a jugar | Archivo |
 |---|---|
-| PC con Windows (gafas VR por cable o wifi, o sin gafas) | `ParkingCarVR-PC.zip` |
-| Meta Quest 3 sin PC | `ParkingCarVR-Android-Quest.apk` |
-| Teléfono o tableta Android | `ParkingCarVR-Android-Quest.apk` (el mismo) |
+| PC con Windows (gafas VR por cable o wifi, o sin gafas) | [`ParkingCarVR-PC.zip`](https://github.com/viclex2/Parking-Car-VR/raw/main/descargas/ParkingCarVR-PC.zip) (260 MB) |
+| Meta Quest 3 sin PC | [`ParkingCarVR-Android-Quest.apk`](https://github.com/viclex2/Parking-Car-VR/raw/main/descargas/ParkingCarVR-Android-Quest.apk) (221 MB) |
+| Teléfono o tableta Android | [`ParkingCarVR-Android-Quest.apk`](https://github.com/viclex2/Parking-Car-VR/raw/main/descargas/ParkingCarVR-Android-Quest.apk) (el mismo) |
 
 El APK mira al arrancar si hay gafas: si las hay entra en VR y, si no, muestra los controles táctiles.
 

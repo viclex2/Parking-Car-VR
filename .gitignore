@@ -5,6 +5,6 @@ android/
 *.keystore
 *.jks
 clave.env
-*.apk
+/out/*.apk
 *.pck
 *.exe
