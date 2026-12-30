@@ -42,30 +42,47 @@ var mapas: Dictionary = {}; var campo_puesto := false
 var tiempo: Tiempo; var escuela: Escuela; var red: Red; var palanca_ard: PalancaArduino
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_DISABLED                 # nada se mueve hasta que esté todo puesto
 	randomize()
 	mapa = JSON.parse_string(FileAccess.get_file_as_string("res://assets/mapa.json"))
 	if Equipo.movil: calidad = 1
 	_iniciar_xr(); Equipo.vr = vr
+	carga = Carga.new(); add_child(carga); carga.montar(vr, "APARCAR VR", vr); await carga.paso(0.04, "Preparando")
+	var cf := ConfigFile.new(); cf.load(CARPETA); var donde := int(cf.get_value("a", "mapa", 0)); var L := ["res://assets/cielo.hdr", "res://assets/cielo_luz.hdr", "res://assets/pano_garaje.hdr", "res://assets/mapa.glb", "res://assets/luz_ext_resto.hdr", "res://assets/luz_ext_suelo.hdr", "res://assets/luz_sub_resto.hdr", "res://assets/luz_sub_suelo.hdr", "res://assets/arbol2.glb", "res://assets/farola2.glb", "res://assets/auto_%s.glb" % cf.get_value("a", "auto", "kamiq")]
+	if donde >= 8: L += _de_granada()
+	var guarda: Array = await carga.precargar(L, 0.62, "Cargando el mapa")
+	await carga.paso(0.66, "Poniendo el sol")
 	_cielo(); tiempo = Tiempo.new(); tiempo.mundo = self; add_child(tiempo); tiempo.montar(); _mapa(); _atrezo()
+	await carga.paso(0.74, "Sacando tu coche")
 	coche = Coche.new(); coche.name = "Coche"; add_child(coche)
 	coche.pantalla.mundo = self; coche.al_tocar = _al_tocar
 	usb = load("res://scripts/volante_usb.gd").new(); usb.coche = coche; usb.mundo = self
-	_jugador()
+	carga.soltar_rig(); _jugador()
 	cargar()
 	add_child(usb); coche.pantalla.usb = usb
 	tiempo.usar_mapa("parking"); escuela = Escuela.new(); escuela.mundo = self; escuela.coche = coche; escuela.notas = _notas; add_child(escuela)
 	red = Red.new(); red.mundo = self; red.coche = coche; add_child(red)
 	palanca_ard = PalancaArduino.new(); palanca_ard.coche = coche; add_child(palanca_ard)
+	await carga.paso(0.82, "Cargando Granada" if ultima >= 8 else "Aparcando los demás coches")
 	_plazas(); en_ciudad = false; barajar(); ir_a(ultima)
 	poner_calidad(calidad); coche.pintar(color); tiempo.poner(tiempo.hora, tiempo.clima)
+	await carga.paso(0.93, "Últimos detalles"); guarda.clear()
 	if ciudad == null and OS.get_cmdline_user_args().is_empty(): for r in ["assets/ciudad.glb", "tex/pila_diff.png", "tex/pila_nor.png", "tex/pila_arm.png", "tex/rotulos.png"]: ResourceLoader.load_threaded_request("res://" + r); _previas.append("res://" + r)
 	for n in ["ciudad", "garaje"]:
 		var w: AudioStreamWAV = Motores.bucle(n)
 		var p := AudioStreamPlayer.new(); p.stream = w; p.volume_db = -60; add_child(p); p.play(); amb.append(p)
 	if not vr and (Equipo.movil or DisplayServer.is_touchscreen_available()): _poner_tactil()
+	process_mode = Node.PROCESS_MODE_INHERIT; await _cerca_lista(); await carga.fin(); carga = null
 	coche.avisar(["Arranca (botón naranja), pisa EMBR., mete 1ª, quita la P y suelta el embrague despacio", "Arranca (botón naranja), mete 1ª con la palanca y quita la P", "Arranca (botón naranja), pulsa D y quita la P"][coche.f.modo] if tactil else "Gira la llave para arrancar. ¡A aparcar!", 18.0 if tactil else 9.0)
 	if OS.get_cmdline_user_args().size() > 0 and ResourceLoader.exists("res://scripts/pruebas.gd"):
 		pruebas = true; var q: Node = load("res://scripts/pruebas.gd").new(); q.mundo = self; add_child(q)
+
+var carga: Carga
+func _de_granada() -> Array: return ["res://assets/granada_luz.png", "res://tex/gr_pila_diff.png", "res://tex/gr_pila_nor.png", "res://tex/gr_pila_arm.png", "res://tex/gr_fach_c.png", "res://tex/gr_fach_n.png", "res://assets/granada/horizonte.res", "res://assets/cielo_campo.hdr", "res://assets/cielo_campo_luz.hdr"]
+## en Granada espera a que estén puestas las calles de alrededor
+func _cerca_lista() -> void:
+	var t := Time.get_ticks_msec()
+	while en_ciudad and ciudad.grande and Time.get_ticks_msec() - t < 6000 and (not ciudad.pidiendo.is_empty() or not ciudad._cola.is_empty()): await get_tree().process_frame
 
 # ------------------------------------------------------------------ VR
 func _iniciar_xr() -> void:
@@ -127,7 +144,7 @@ func _cielo() -> void:
 	entorno = Environment.new(); var s := Sky.new(); var pm := PanoramaSkyMaterial.new(); pm.panorama = load("res://assets/cielo_luz.hdr"); s.sky_material = pm; s.radiance_size = Sky.RADIANCE_SIZE_256; s.process_mode = Sky.PROCESS_MODE_QUALITY
 	cielo_ext = s; cielo_gar = Sky.new(); var pg := PanoramaSkyMaterial.new(); pg.panorama = load("res://assets/pano_garaje.hdr"); cielo_gar.sky_material = pg; cielo_gar.radiance_size = Sky.RADIANCE_SIZE_128; cielo_gar.process_mode = Sky.PROCESS_MODE_QUALITY
 	var bola := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 100.0; sm.height = 200.0; bola.mesh = sm; var mc := ShaderMaterial.new(); mc.shader = Equipo.sh("cielo"); mc.set_shader_parameter("pano", load("res://assets/cielo.hdr")); mc.set_shader_parameter("giro", deg_to_rad(100.0)); bola.material_override = mc
-	cielo_mat = mc; bola.custom_aabb = AABB(Vector3(-5000, -5000, -5000), Vector3(10000, 10000, 10000)); bola.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(bola)
+	cielo_mat = mc; bola.custom_aabb = AABB(Vector3(-40000, -40000, -40000), Vector3(80000, 80000, 80000)); bola.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(bola)
 	entorno.sky = s; entorno.background_mode = Environment.BG_COLOR; entorno.background_color = Color(0.3, 0.45, 0.6); entorno.reflected_light_source = Environment.REFLECTION_SOURCE_SKY; entorno.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; entorno.ambient_light_sky_contribution = 1.0; entorno.ambient_light_energy = 0.85
 	entorno.tonemap_mode = Environment.TONE_MAPPER_AGX if "TONE_MAPPER_AGX" in Environment else Environment.TONE_MAPPER_FILMIC
 	entorno.tonemap_exposure = 1.0
@@ -413,16 +430,22 @@ func _galibo() -> void:
 func recolocar() -> void:
 	if escuela.estado == "haciendo": escuela.reiniciar()
 	elif red.modo > 0: plaza_libre()
-	else: ir_a(8 if grupo(ultima) == 3 else ultima); guardar()              # en Granada se reaparece siempre en Belicena
+	elif grupo(ultima) == 3: pedir_ir(8)
+	else: ir_a(ultima); guardar()              # en Granada se reaparece siempre en Belicena
 
 ## cambia de mapa enseñando antes el aviso (la ciudad tarda un momento la primera vez)
 func pedir_ir(i: int, orden := false) -> void:
 	if not orden and not puedo_mandar(): return
 	if escuela and not orden and escuela.estado != "": escuela.parar()
-	if i >= 3 and (i >= 8 or not mapas.has("campo" if i >= 6 else "ciudad")):
-		coche.avisar("Cargando Granada…" if i >= 8 else ("Cargando la carretera…" if i >= 6 else "Cargando la ciudad…"), 20.0)
-		for j in 12: await get_tree().process_frame
+	if carga: return
+	var guarda := []; var ver: bool = i >= 3 and (i >= 8 or not mapas.has("campo" if i >= 6 else "ciudad"))
+	if ver:
+		carga = Carga.new(); add_child(carga); carga.montar(vr, (LUGARES[i] as String).to_upper()); await carga.paso(0.08, "Viajando a Granada" if i >= 8 else ("Cargando la carretera" if i >= 6 else "Cargando la ciudad"))
+		if i >= 8 and not mapas.has("granada"): guarda = await carga.precargar(_de_granada(), 0.6, "Cargando Granada")
+		elif i < 8: guarda = await carga.precargar(["res://assets/%s.glb" % ("campo" if i >= 6 else "ciudad")], 0.6, "Cargando")
+		await carga.paso(0.75, "Poniendo calles y casas")
 	ir_a(i); guardar()
+	if ver: await _cerca_lista(); await carga.fin(); carga = null; guarda.clear()
 	if red.modo == 1: red.mapa_cambia()
 
 var asientos: Dictionary = {}; var _previas: Array = []; var _guardadas: Array = []

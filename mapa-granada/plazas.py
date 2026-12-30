@@ -1,7 +1,7 @@
 """Plazas de aparcamiento: las dibujadas en el mapa real y, donde la calle da de sí, en línea junto al bordillo."""
 from edif_h import *
 V,ED=pickle.load(open('vias.pkl','rb'));D,SEM,U,TR,gr,radio=pickle.load(open('carriles.pkl','rb'))
-TE=shapely.STRtree(ED);LV=[LineString([P[k] for k in v['n']]) for v in V];BV=[g.buffer(v['hw'],cap_style=2) for g,v in zip(LV,V)]
+ZJ=pickle.load(open('zanjas.pkl','rb'));ED=ED+[g.buffer(.6) for g in getattr(ZJ['ABI'],'geoms',[ZJ['ABI']])];TE=shapely.STRtree(ED);LV=[LineString([P[k] for k in v['n']]) for v in V];BV=[g.buffer(v['hw'],cap_style=2) for g,v in zip(LV,V)]
 vis=[i for i,v in enumerate(V) if not v['tun'] and not v['pue']];TV=shapely.STRtree([BV[i] for i in vis]);TL=shapely.STRtree([LV[i] for i in vis])
 S=[];ocu={}                                    # plazas: x,y,rumbo,w,l,tipo,z ; malla de 6 m para no pisarse
 def rect(x,y,h,l,w):

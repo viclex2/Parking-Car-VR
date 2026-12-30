@@ -10,7 +10,9 @@ var ind: Dictionary = {}                                   # tesela -> [posició
 var tes: Dictionary = {}                                   # tesela -> {n: malla, ...}
 var datos: Dictionary = {}                                 # tesela -> celdas con plazas, árboles, farolas y choques
 var celdas: Dictionary = {}                                # celda -> lo que hay puesto
-var pidiendo: Dictionary = {}; var _cola: Array = []; var _fa: FileAccess; var _ini := 0
+var pidiendo: Dictionary = {}; var ext: Dictionary = {}; var pidx: Dictionary = {}; var conx: Dictionary = {}; var R_EXT := 115.0 if Equipo.movil else 330.0      # vallas, porches y toldos, sólo de cerca
+const R_COPA := 0.44
+var _nada := 0; var _cola: Array = []; var _fa: FileAccess; var _ini := 0
 var mats: Dictionary = {}; var _celda_yo := Vector2i(99999, 0); var _tz := 0.0
 var tableros: Array = []; var semaf: Dictionary = {}; var _car_cel: Dictionary = {}; var horizonte: MeshInstance3D
 var listo := false; var _hilo: Thread; var _mult_arb: Dictionary = {}
@@ -69,7 +71,7 @@ func _red() -> void:
 	var U: PackedFloat32Array = P[10].to_float32_array()
 	for i in U.size() / 6: var k := int(U[i * 6 + 4]); d.semaforos.append([U[i * 6], U[i * 6 + 1], U[i * 6 + 2], int(U[i * 6 + 3]), k, 0, U[i * 6 + 5]])
 	var T: PackedFloat32Array = P[11].to_float32_array()
-	for i in T.size() / 7: tableros.append([Vector2(T[i * 7], T[i * 7 + 1]), Vector2(T[i * 7 + 2], T[i * 7 + 3]), T[i * 7 + 4], T[i * 7 + 5], T[i * 7 + 6]])
+	for i in T.size() / 8: tableros.append([Vector2(T[i * 8], T[i * 8 + 1]), Vector2(T[i * 8 + 2], T[i * 8 + 3]), T[i * 8 + 4], T[i * 8 + 5], T[i * 8 + 6], int(T[i * 8 + 7])])
 
 ## vías cercanas, para repartir el tráfico y dibujar el mapa
 func vias_cerca(p: Vector2, r: float) -> Array:
@@ -84,18 +86,22 @@ func alto(p: Vector2) -> float:
 # ------------------------------------------------------------------ teselas
 func _tesela(p: Vector2) -> Vector2i: return Vector2i(int(floor(p.x / TA)), int(floor(-p.y / TA)))
 func _celda(p: Vector2) -> Vector2i: return Vector2i(int(floor(p.x / CE)), int(floor(p.y / CE)))
+static func rutax(t: Vector2i) -> String: return "res://assets/granada/x_%d_%d.res" % [t.x, t.y]
 static func ruta(t: Vector2i) -> String: return "res://assets/granada/%d_%d.res" % [t.x, t.y]
+
+## entre qué alturas estorba lo que hay en la calle: no a quien pasa por debajo
+func _alza(p: Vector2) -> Vector2: var h := alto(p); return Vector2(h - 3.0, h + 30.0)
 
 func _datos(t: Vector2i) -> void:
 	if datos.has(t) or not ind.has(t): return
-	var q: Array = ind[t]; _fa.seek(_ini + q[0]); var b := _fa.get_buffer(q[1]).decompress(q[2], FileAccess.COMPRESSION_DEFLATE); var n := b.slice(0, 20).to_int32_array(); var o := 20; var C := {}; var L := []
-	for k in [[0, 5], [1, 4], [2, 4], [3, 7], [4, 10]]: var z: int = n[k[0]] * k[1] * 4; L.append(b.slice(o, o + z).to_float32_array()); o += z
+	var q: Array = ind[t]; _fa.seek(_ini + q[0]); var b := _fa.get_buffer(q[1]).decompress(q[2], FileAccess.COMPRESSION_DEFLATE); var n := b.slice(0, 24).to_int32_array(); var o := 24; var C := {}; var L := []
+	for k in [[0, 5], [1, 4], [2, 4], [3, 7], [4, 10], [5, 6]]: var z: int = n[k[0]] * k[1] * 4; L.append(b.slice(o, o + z).to_float32_array()); o += z
 	var en := func(x: float, y: float) -> Dictionary:
 		var c := Vector2i(int(floor(x / CE)), int(floor(-y / CE)))
 		if not C.has(c): C[c] = {"cajas": [], "arb": [], "far": [], "pz": [], "bal": []}
 		return C[c]
 	var a: PackedFloat32Array = L[0]
-	for i in n[0]: var j := i * 5; en.call(a[j], a[j + 1]).cajas.append({"c": Vector2(a[j], -a[j + 1]), "h": Vector2(a[j + 2], a[j + 3]), "a": -a[j + 4], "n": 0})
+	for i in n[0]: var j := i * 5; var pc := Vector2(a[j], -a[j + 1]); en.call(a[j], a[j + 1]).cajas.append({"c": pc, "h": Vector2(a[j + 2], a[j + 3]), "a": -a[j + 4], "n": 0, "z": _alza(pc)})
 	a = L[1]
 	for i in n[1]: var j := i * 4; en.call(a[j], a[j + 1]).arb.append(Vector4(a[j], a[j + 2], -a[j + 1], a[j + 3]))
 	a = L[2]
@@ -105,12 +111,18 @@ func _datos(t: Vector2i) -> void:
 		var j := i * 7; var w: float = a[j + 3]; en.call(a[j], a[j + 1]).pz.append({"p": Vector2(a[j], -a[j + 1]), "a": -w, "w": a[j + 4], "l": a[j + 5], "t": ["linea", "bateria", "espiga"][int(a[j + 6])], "h": a[j + 2], "zona": "ciudad", "nivel": 0, "libre": true, "yaw": w - PI / 2})
 	a = L[4]
 	for i in n[4]: var j := i * 10; en.call((a[j] + a[j + 2]) * 0.5, (a[j + 1] + a[j + 3]) * 0.5).bal.append(a.slice(j, j + 10))
+	a = L[5]
+	for i in n[5]: var j := i * 6; en.call(a[j], a[j + 1]).cajas.append({"c": Vector2(a[j], -a[j + 1]), "h": Vector2(a[j + 2], 0.15), "a": -a[j + 3], "n": 0, "z": Vector2(a[j + 4], a[j + 5])})
 	datos[t] = {"c": C, "m": b.slice(o)}; mundo.coche.f.aceras[t] = datos[t].m
 
 func _pon_tesela(t: Vector2i, m: ArrayMesh) -> void:
 	var x := MeshInstance3D.new(); x.mesh = m; x.position = Vector3((t.x + 0.5) * TA, 0, -(t.y + 0.5) * TA); x.layers = 1
 	for i in m.get_surface_count(): x.set_surface_override_material(i, mats[m.surface_get_name(i)])
 	x.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON; add_child(x); tes[t] = {"n": x}
+
+func _pon_extra(t: Vector2i, m: ArrayMesh) -> void:
+	var x := MeshInstance3D.new(); x.mesh = m; x.position = Vector3((t.x + 0.5) * TA, 0, -(t.y + 0.5) * TA); x.set_surface_override_material(0, mats.suelo)
+	x.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if Equipo.movil else GeometryInstance3D.SHADOW_CASTING_SETTING_ON; add_child(x); ext[t] = x
 
 func _process(dt: float) -> void:
 	if not visible or not listo: return
@@ -119,6 +131,10 @@ func _process(dt: float) -> void:
 		var e := ResourceLoader.load_threaded_get_status(ruta(t))
 		if e == ResourceLoader.THREAD_LOAD_LOADED: _pon_tesela(t, ResourceLoader.load_threaded_get(ruta(t))); pidiendo.erase(t)
 		elif e != ResourceLoader.THREAD_LOAD_IN_PROGRESS: pidiendo.erase(t)
+	for t: Vector2i in pidx.keys():
+		var e := ResourceLoader.load_threaded_get_status(rutax(t))
+		if e == ResourceLoader.THREAD_LOAD_LOADED: _pon_extra(t, ResourceLoader.load_threaded_get(rutax(t))); pidx.erase(t)
+		elif e != ResourceLoader.THREAD_LOAD_IN_PROGRESS: pidx.erase(t)
 	if _tz <= 0.0: _tz = 0.25; _revisa(p)
 	var hasta := Time.get_ticks_usec() + (1500 if Equipo.movil else 2500)
 	while not _cola.is_empty() and Time.get_ticks_usec() < hasta: var f: Callable = _cola.pop_front(); f.call()
@@ -142,6 +158,15 @@ func _revisa(p: Vector2, todo := false) -> void:
 		var t: Vector2i = q[1]
 		if todo and q[0] < 320.0: _pon_tesela(t, load(ruta(t)))
 		elif pidiendo.size() < (4 if Equipo.movil else 10): ResourceLoader.load_threaded_request(ruta(t), "", false, ResourceLoader.CACHE_MODE_IGNORE); pidiendo[t] = true
+	var nx := int(ceil(R_EXT / TA))
+	for i in range(-nx, nx + 1):
+		for j in range(-nx, nx + 1):
+			var t := c + Vector2i(i, j); if not ind.has(t) or ext.has(t) or pidx.has(t) or _d2(t, p) > R_EXT: continue
+			if not conx.has(t): conx[t] = ResourceLoader.exists(rutax(t))
+			if not conx[t]: continue
+			if todo: _pon_extra(t, load(rutax(t)))
+			else: ResourceLoader.load_threaded_request(rutax(t), "", false, ResourceLoader.CACHE_MODE_IGNORE); pidx[t] = true
+	for t: Vector2i in ext.keys(): if _d2(t, p) > R_EXT + 70.0: ext[t].queue_free(); ext.erase(t)
 	for t: Vector2i in tes.keys(): if _d2(t, p) > R_VER + 160.0: tes[t].n.queue_free(); tes.erase(t)
 	for i in range(-3, 4): for j in range(-3, 4): var t := c + Vector2i(i, j); if _d2(t, p) < R_ARBOL + 60.0: _datos(t)
 	for t: Vector2i in datos.keys(): if _d2(t, p) > R_ARBOL + 260.0: datos.erase(t); mundo.coche.f.aceras.erase(t)
@@ -178,7 +203,7 @@ func _choques() -> void:
 			var z: Dictionary = celdas.get(_celda_yo + Vector2i(i, j), {})
 			if not z.is_empty(): L.append_array(z.d.cajas); L.append_array(z.cajas)
 	for i in range(-2, 3): for j in range(-2, 3): var z: Dictionary = celdas.get(_celda_yo + Vector2i(i, j), {}); if not z.is_empty(): plazas.append_array(z.d.pz)
-	for s: Array in d.semaforos: var q := Vector2(s[0], -s[1]); if q.distance_squared_to(mundo.coche.f.pos) < 4900.0: L.append({"c": q, "h": Vector2(0.08, 0.08), "a": 0.0, "n": 0})
+	for s: Array in d.semaforos: var q := Vector2(s[0], -s[1]); if q.distance_squared_to(mundo.coche.f.pos) < 4900.0: L.append({"c": q, "h": Vector2(0.08, 0.08), "a": 0.0, "n": 0, "z": _alza(q)})
 	var F := []
 	for i in range(-1, 2):
 		for j in range(-1, 2):
@@ -192,7 +217,8 @@ func _mm(me: Mesh, T: Array, fin: float) -> MultiMeshInstance3D:
 	var q := MultiMeshInstance3D.new(); q.multimesh = mm; q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; q.visibility_range_end = fin; add_child(q); return q
 
 func _tr_arbol(a: Vector4) -> Transform3D:
-	var h := fposmod(a.x * 0.37 + a.z * 0.71, 1.0); var e: float = [1.15 + h * 0.45, 1.0 + h * 0.7, 0.9, 0.55 + h * 0.2][int(a.w)]; return Transform3D(Basis(Vector3.UP, a.x * 1.7 + a.z).scaled(Vector3(e, e * (1.0 + h * 0.15), e)), Vector3(a.x, a.y, a.z))
+	var h := fposmod(a.x * 0.37 + a.z * 0.71, 1.0); var t := int(a.w); var ra := (a.w - t) * 10.0; var e: float = [1.15 + h * 0.45, 1.0 + h * 0.7, 0.9, 0.55 + h * 0.2][t]; if ra > 0.5: e = clampf(ra * R_COPA, 0.4, 2.3)
+	return Transform3D(Basis(Vector3.UP, a.x * 1.7 + a.z).scaled(Vector3(e, e * (1.0 + h * 0.15), e)), Vector3(a.x, a.y, a.z))
 
 func _lejos_celda(D: Dictionary) -> Array:
 	var L := []
@@ -209,7 +235,8 @@ func _quad() -> QuadMesh:
 	return _qm
 
 ## balcones con volumen: el hueco va pintado en la fachada y aquí se le añade la losa y la baranda
-const COL_BAL := {0: [3, 1, 1, 3, 1, 1, 3, 1], 3: [3, 1, 2, 3, 1, 1, 3, 2], 4: [6, 1, 1, 6, 1, 2, 6, 1], 5: [4, 4, 4, 4, 4, 4, 4, 4], 6: [4, 0, 5, 4, 0, 4, 5, 0], 7: [5, 4, 5, 4, 5, 0, 5, 4], 9: [1, 3, 0, 1, 3, 0, 2, 3], 11: [3, 3, 1, 3, 3, 2, 3, 1]}
+const COL_BAL := {0: [3, 1, 1, 3, 1, 1, 3, 1], 3: [3, 1, 2, 3, 1, 1, 3, 2], 4: [6, 1, 1, 6, 1, 2, 6, 1], 5: [4, 4, 4, 4, 4, 4, 4, 4], 6: [4, 0, 5, 4, 0, 4, 5, 0], 7: [5, 4, 5, 4, 5, 0, 5, 4], 9: [1, 3, 0, 1, 3, 0, 2, 3], 11: [3, 3, 1, 3, 3, 2, 3, 1], 16: [17, 22, 17, 22, 17, 22, 17, 22], 17: [17, 17, 17, 17, 17, 17, 17, 17], 18: [21, 22, 17, 22, 17, 22, 17, 22], 19: [17, 17, 22, 17, 17, 22, 17, 17], 20: [1, 17, 1, 2, 17, 1, 2, 17], 21: [20, 1, 22, 20, 1, 22, 20, 1], 22: [20, 20, 1, 21, 20, 1, 20, 2]}
+const BALCON := {3: 1, 4: 0, 17: 0, 20: 1, 21: 0}       # hueco -> baranda de hierro (0) o de obra (1)
 var _bal: Array = []
 func _baranda(ancho: float, fondo: float, alto_: float, hierro: bool) -> ArrayMesh:
 	var s := SurfaceTool.new(); s.begin(Mesh.PRIMITIVE_TRIANGLES); s.set_smooth_group(-1)
@@ -237,8 +264,8 @@ func _balcones(z: Dictionary) -> void:
 	for w: PackedFloat32Array in z.d.bal:
 		var a := Vector2(w[0], -w[1]); var b := Vector2(w[2], -w[3]); var u := (b - a).normalized(); var n := Vector2(-u.y, u.x); var B := Basis(Vector3(u.x, 0, u.y), Vector3.UP, Vector3(n.x, 0, n.y)); var L: Array = COL_BAL[int(w[8])]; var nb := int(w[6]); var pa := a.distance_to(b) / nb
 		for i in nb:
-			var k: int = L[(i + int(w[9])) & 7]; if k != 3 and k != 4: continue
-			for p in range(1, int(w[7])): var q := a + u * (i + 0.5) * pa; T[0 if k == 4 else 1].append(Transform3D(B * Basis.from_scale(Vector3(pa / 3.0, 1, 1)), Vector3(q.x, w[4] + (p + 0.02) * w[5], q.y)))
+			var k: int = L[(i + int(w[9])) & 7]; if not BALCON.has(k): continue
+			for p in range(1, int(w[7])): var q := a + u * (i + 0.5) * pa; T[BALCON[k]].append(Transform3D(B * Basis.from_scale(Vector3(pa / 3.0, 1, 1)), Vector3(q.x, w[4] + (p + 0.02) * w[5], q.y)))
 	for i in 2: if not T[i].is_empty(): z.cer.append(_mm(_bal[i], T[i], 0.0))
 
 ## de cerca, los árboles con más detalle y su sombra
@@ -263,7 +290,7 @@ func _aparca(k: Vector2i, z: Dictionary, ya: bool) -> void:
 		if b.l < 5.3 and mundo.MODELOS[m][0] > b.l - 0.4: m = "hatch"
 		var D: Array = mundo.MODELOS[m]; var y: float = b.yaw + y0; if b.t == "bateria" and g < 0.42: y += PI
 		var f := Vector2(-sin(b.yaw), -cos(b.yaw)); var rr := Vector2(cos(b.yaw), -sin(b.yaw)); var p: Vector2 = b.p + f * clampf((b.l - D[0]) * 0.5 * ax, -0.25, 0.35) + rr * ay
-		z.cajas.append({"c": p, "h": Vector2(D[0] * 0.5, D[1] * 0.5), "a": atan2(-cos(y), -sin(y)), "n": 0})
+		z.cajas.append({"c": p, "h": Vector2(D[0] * 0.5, D[1] * 0.5), "a": atan2(-cos(y), -sin(y)), "n": 0, "z": _alza(p)})
 		var hace := func() -> void:
 			if z.coches == null: return
 			var u: Vector2 = Vector2(-sin(y), -cos(y)) * D[0] * 0.3; var v: Vector2 = Vector2(cos(y), -sin(y)) * D[1] * 0.4; var h0 := alto(p + u); var h1 := alto(p - u); var e0 := alto(p + v); var e1 := alto(p - v)
@@ -307,6 +334,8 @@ func activar(si: bool) -> void:
 	else:
 		f.tableros = []; f.aceras.clear(); datos.clear(); RenderingServer.global_shader_parameter_set("base_suelo", 0.0)
 		for t in tes: tes[t].n.queue_free()
+		for t in ext: ext[t].queue_free()
+		ext.clear()
 		for z: Dictionary in celdas.values(): for x in z.lej + (z.cer if z.cer else []) + (z.coches if z.coches else []): if is_instance_valid(x): x.queue_free()
 		tes.clear(); celdas.clear(); _cola.clear(); _celda_yo = Vector2i(99999, 0)
 	for q in trafico.sonidos: if si and not q.playing: q.play()

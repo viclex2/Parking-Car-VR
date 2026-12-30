@@ -5,7 +5,7 @@ V,ED=pickle.load(open('vias.pkl','rb'))
 def num(s,d=0.):
     m=re.match(r'[\d.]+',str(s or ''));return float(m[0]) if m else d
 def ok(v):
-    if v['tun'] or v['h'] in('service','living_street'):return False
+    if v['h'] in('service','living_street'):return False
     if v['t'].get('access') in('no','private') or v['t'].get('motor_vehicle') in('no','private'):return False
     if not v['uno'] and v['hw']<2.3:return False
     return v['hw']>=1.45

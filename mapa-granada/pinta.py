@@ -1,13 +1,16 @@
+import zlib
 """Pintura de la calzada, puentes, árboles, farolas, bancos y pasos de cebra."""
 from edif_h import *
 from scipy.spatial import cKDTree
+from zanja_h import ZJ,zt,TOD,ABI
+NZ=pickle.load(open('nudos_z.pkl','rb'));ALT=None      # ALT: función de altura de lo que se pinta (None = el terreno)
 V,ED=pickle.load(open('vias.pkl','rb'));D,SEM,U,TR,gr,radio=pickle.load(open('carriles.pkl','rb'));SP,ZON,BAN=pickle.load(open('plazas.pkl','rb'));URB=pickle.load(open('urb.pkl','rb'));shapely.prepare(URB)
-LV=[LineString([P[k] for k in v['n']]) for v in V];sup=[i for i,v in enumerate(V) if not v['tun'] and not v['pue']];BV=[LV[i].buffer(V[i]['hw'],cap_style=2) for i in sup];TB=shapely.STRtree(BV);TL=shapely.STRtree([LV[i] for i in sup]);TE=shapely.STRtree(ED)
+LV=[LineString([P[k] for k in v['n']]) for v in V];sup=[i for i,v in enumerate(V) if not v['tun'] and not v['pue']];BV=[LV[i].buffer(V[i]['hw'],cap_style=2) for i in sup];BV+=[ABI.buffer(.4)] if 0 else [];TB=shapely.STRtree(BV);TL=shapely.STRtree([LV[i] for i in sup]);TE=shapely.STRtree(ED)
 Q=[]                                           # cuadros: 4 esquinas + color (0 blanco,1 amarillo,2 azul)
 def linea_p(a,b,w,c=0):
     a=np.asarray(a,float);b=np.asarray(b,float);l=np.linalg.norm(b-a)
     if l<.05:return
-    d=(b-a)/l;n=np.array([d[1],-d[0]])*w/2;Q.append((*(a+n),*(b+n),*(b-n),*(a-n),c))
+    d=(b-a)/l;n=np.array([d[1],-d[0]])*w/2;q=np.array([a+n,b+n,b-n,a-n]);Q.append((*q.ravel(),c,*(ALT(q) if ALT else (zt(*q.T) if ABI.contains(Point((a+b)/2)) else (np.nan,)*4))))
 # ---- pasos de cebra: los cruces peatonales reales
 CR=[];ctr=[]
 for i,(ns,t) in W.items():
@@ -45,8 +48,63 @@ def guion(g,o,on,off,w,c=0):
             dd,_=TCR.query(m)
             if dd>4.5:linea_p(a,b,w,c)
         s+=on+off
-for i in sup:
-    v=V[i];g=LV[i]
+# tableros antes que nada: su altura hace falta para pintarlos
+PU=[]
+for v,g in zip(V,LV):
+    if not v['pue']:continue
+    L=g.length;n=max(1,int(L//8));p=np.array([g.interpolate(k/n,normalized=True).coords[0] for k in range(n+1)]);a,b=[NZ.get(k,float(alto(*P[k]))) for k in(v['n'][0],v['n'][-1])];PU.append({'p':p,'z':np.linspace(a,b,n+1),'hw':v['hw'],'h':v['h'],'n':v['n'],'id':v['id']})
+pun=defaultdict(list)
+for i,q in enumerate(PU):
+    for k in(q['n'][0],q['n'][-1]):pun[k].append(i)
+vis=set()
+for i in range(len(PU)):
+    if i in vis:continue
+    com=[i];st=[i];vis.add(i)
+    while st:
+        w_=PU[st.pop()]
+        for k in(w_['n'][0],w_['n'][-1]):
+            for j in pun[k]:
+                if j not in vis and PU[j]['h']==PU[i]['h']:vis.add(j);com.append(j);st.append(j)
+    if len(com)==1:continue
+    ex=[k for j in com for k in(PU[j]['n'][0],PU[j]['n'][-1])];ext=[k for k,c in Counter(ex).items() if c==1]
+    if len(ext)<2:continue
+    e=np.array([P[k] for k in ext]);ze=np.array([NZ.get(k,float(alto(*P[k]))) for k in ext])
+    for j in com:
+        d=np.linalg.norm(PU[j]['p'][:,None]-e[None],axis=2);w=1/(d+.5)**1.5;PU[j]['z']=(w*ze).sum(1)/w.sum(1)
+# un puente en esviaje tapa la calle de abajo entera: se alarga por cada punta lo que haga falta
+ne=0
+for q in PU:
+    p,z,h=q['p'],q['z'],q['hw'];L=np.linalg.norm(np.diff(p,axis=0),axis=1).sum()
+    for pta in(0,1):
+        k=q['n'][0 if pta==0 else -1]
+        if k not in NZ:continue
+        a,b=(p[0],p[1]) if pta==0 else (p[-1],p[-2]);u=(a-b)/np.linalg.norm(a-b);n=np.array([u[1],-u[0]]);tr_=Polygon([a+n*h-u*3,a+n*h+u*16,a-n*h+u*16,a-n*h-u*3]);I=tr_.intersection(ABI);I=[g for g in getattr(I,'geoms',[I]) if not g.is_empty and g.geom_type=='Polygon' and g.distance(Point(a))<h+2]
+        e=max([((np.array(g.exterior.coords)-a)@u).max() for g in I],default=-1)+1.2
+        if e<.8:continue
+        e=min(e,15.5);f=a+u*(e+7);zf=float(alto(*f));z0=z[0] if pta==0 else z[-1];zn=z0+(zf-z0)*e/(e+7) if abs(zf-z0)<1.6 else z0;ne+=1
+        if pta==0:p=np.vstack([a+u*e,p]);z=np.r_[zn,z]
+        else:p=np.vstack([p,a+u*e]);z=np.r_[z,zn]
+    q['p'],q['z']=p,z
+print('puentes alargados',ne)
+print('puentes',len(PU),'hueco máx',max((q['z']-alto(*q['p'].T)).max() for q in PU));LOS=pickle.load(open('losas.pkl','rb'));LID=defaultdict(list);[LID[q['id']].append(q) for q in LOS];pickle.dump(PU+LOS,open('puentes.pkl','wb'))
+def zlosa(L):
+    M=[(LineString(q['p']),np.r_[0,np.cumsum(np.linalg.norm(np.diff(q['p'],axis=0),axis=1))],q) for q in L]
+    def f(P4):
+        c=Point(P4.mean(0))
+        for l,s,q in M:
+            t=l.project(c)
+            if .05<t<l.length-.05 and l.distance(c)<q['hw']+.2:return np.interp([l.project(Point(p)) for p in P4],s,q['z'])
+        return (np.nan,)*4
+    return f
+DEP={q['id']:q for q in PU}
+def zpu(q):
+    l=LineString(q['p']);s=np.r_[0,np.cumsum(np.linalg.norm(np.diff(q['p'],axis=0),axis=1))]
+    return lambda P4:np.interp([l.project(Point(p)) for p in P4],s,q['z'])
+hun=[i for i,v in enumerate(V) if v['tun'] and i in ZJ['abajo'] and i not in ZJ['gar']]
+for i in sup+hun+[i for i,v in enumerate(V) if v['pue']]:
+    v=V[i];g=LV[i];ALT=zpu(DEP[v['id']]) if v['pue'] else (lambda q:zt(*q.T)) if i in ZJ['ids'] else None
+    if v['id'] in LID and i not in ZJ['ids']:ALT=zlosa(LID[v['id']])
+    if i in ZJ['ids'] and not v['tun']:ALT=lambda q:zt(*q.T) if TOD.contains(Point(q.mean(0))) else (np.nan,)*4
     if v['h'] in('service','living_street') or v['rot'] and v['car']<2 or g.length<6 or v['t'].get('surface') in('sett','cobblestone','paving_stones'):continue
     hw,c=v['hw'],v['car'];gra=v['h'] in('primary','secondary','motorway','trunk','motorway_link')
     if v['uno']:
@@ -61,7 +119,7 @@ for i in sup:
         else:guion(g,0,2. if not gra else 3.,3.5 if not gra else 4.,.11)
     if v['h'] in('motorway','motorway_link','trunk'):
         for s in(1,-1):guion(g,s*(hw-.35),8.,0.,.15)
-print('líneas',len(Q)-n0);n0=len(Q)
+ALT=None;print('líneas',len(Q)-n0);n0=len(Q)
 # ---- línea de detención
 for c in D:
     if c['t']!='via' or not c.get('sen') or not any(D[s]['t']=='cruce' for s in c['sig']):continue
@@ -83,74 +141,26 @@ for x,y,h,w,l,t in SP:
         for s in(1,-1):linea_p(c-u*l/2+n*s*1.23,c+u*l/2+n*s*1.23,.09)
 print('rayas de plaza',len(Q)-n0)
 Q=np.array(Q,np.float32);np.save('pinta.npy',Q)
-# ---- tableros de puentes (la altura de los extremos, del relieve sin rebajar)
-Z0_=np.load('relieve0.npy')
-def alto0(x,y):
-    x=np.clip((np.asarray(x)-X0)/E,0,Z0_.shape[1]-1.001);y=np.clip((np.asarray(y)-Y0)/E,0,Z0_.shape[0]-1.001);i=x.astype(int);j=y.astype(int);u=x-i;v=y-j
-    return (Z0_[j,i]*(1-u)+Z0_[j,i+1]*u)*(1-v)+(Z0_[j+1,i]*(1-u)+Z0_[j+1,i+1]*u)*v
-PU=[]
-for v,g in zip(V,LV):
-    if not v['pue']:continue
-    L=g.length;n=max(1,int(L//8));p=np.array([g.interpolate(k/n,normalized=True).coords[0] for k in range(n+1)]);a,b=alto0(*p[0]),alto0(*p[-1]);PU.append({'p':p,'z':np.linspace(a,b,n+1),'hw':v['hw'],'h':v['h'],'n':v['n']})
-# encadenar tramos seguidos de un mismo puente: la altura se interpola entre los dos extremos del conjunto
-pun=defaultdict(list)
-for i,q in enumerate(PU):
-    for k in(q['n'][0],q['n'][-1]):pun[k].append(i)
-vis=set()
-for i in range(len(PU)):
-    if i in vis:continue
-    com=[i];st=[i];vis.add(i)
-    while st:
-        w_=PU[st.pop()]
-        for k in(w_['n'][0],w_['n'][-1]):
-            for j in pun[k]:
-                if j not in vis and PU[j]['h']==PU[i]['h']:vis.add(j);com.append(j);st.append(j)
-    if len(com)==1:continue
-    ex=[k for j in com for k in(PU[j]['n'][0],PU[j]['n'][-1])];ext=[k for k,c in Counter(ex).items() if c==1]
-    if len(ext)<2:continue
-    e=np.array([P[k] for k in ext]);ze=alto0(*e.T)
-    for j in com:
-        d=np.linalg.norm(PU[j]['p'][:,None]-e[None],axis=2);w=1/(d+.5)**1.5;PU[j]['z']=(w*ze).sum(1)/w.sum(1)
-print('puentes',len(PU),'hueco máx',max((q['z']-alto(*q['p'].T)).max() for q in PU));pickle.dump(PU,open('puentes.pkl','wb'))
 # ---- árboles
-A=[]
-EDG=shapely.STRtree(ED)
+EDG=shapely.STRtree(ED);FO=np.load('arboles_foto.npy');rr=np.random.default_rng(3)
+# los que se ven en la foto; lejos de las calles se aclaran un poco
+i,dc=TL.query_nearest(shapely.points(FO[:,:2]),return_distance=True,all_matches=False);dc_=np.full(len(FO),1e3);dc_[i[0]]=dc;ur=shapely.contains_xy(URB,*FO[:,:2].T);p_=np.where(ur|(dc_<22),1.,np.where(dc_<60,.75,.36));FO=FO[rr.random(len(FO))<p_]
+# los que caen en la calzada (la copa vuela sobre ella) se arriman a la acera
+i,dc=TL.query_nearest(shapely.points(FO[:,:2]),return_distance=True,all_matches=False)
+for a,b,d in zip(i[0],i[1],dc):
+    h=V[sup[b]]['hw']+.85
+    if d<h and h-d<2.9:
+        l=LV[sup[b]];q=np.array(l.interpolate(l.project(Point(FO[a,:2]))).coords[0]);v=FO[a,:2]-q;n=np.linalg.norm(v)
+        if n>.05:FO[a,:2]=q+v/n*h
+A=[(x,y,(3 if r<1.75 else 1 if zlib.crc32(b'%d,%d'%(int(x),int(y)))%3 else 0)+min(.98,r/10.)) for x,y,r in FO];tr=cKDTree(FO[:,:2])
 for k,(x,y,t) in N.items():
-    if t.get('natural')=='tree' and k in P:A.append((*P[k],{'palm':2}.get(t.get('leaf_type'),0)))
-for i,(ns,t) in W.items():
-    if t.get('natural')=='tree_row' and len(linea(ns))>1:
-        g=LineString(linea(ns));A+=[(*g.interpolate(s).coords[0],0) for s in np.arange(1,g.length,7.)]
-rr=random.Random(3)
-for i,(ns,t) in W.items():
-    d=0
-    if t.get('natural')=='wood' or t.get('landuse')=='forest':d=95
-    elif t.get('leisure')=='park':d=170
-    elif t.get('natural')=='scrub':d=420
-    elif t.get('landuse')=='orchard':d=140
-    if d and len(ns)>3 and ns[0]==ns[-1]:
-        p=Polygon(linea(ns));p=p if p.is_valid else p.buffer(0);p=p.buffer(-1.5)
-        if p.is_empty:continue
-        x0,y0,x1,y1=p.bounds;m=int(p.area/d);q=0
-        shapely.prepare(p)
-        for _ in range(m*4):
-            x,y=rr.uniform(x0,x1),rr.uniform(y0,y1)
-            if shapely.contains_xy(p,x,y):A.append((x,y,3 if t.get('landuse')=='orchard' else 1));q+=1
-            if q>=m:break
-# alineación en avenidas sin árboles dibujados
-tr=cKDTree([a[:2] for a in A]);n1=len(A)
-for i in sup:
-    v=V[i]
-    if v['h'] not in('primary','secondary','tertiary') or v['rot'] or LV[i].length<25:continue
-    for s in np.arange(6,LV[i].length-6,9.):
-        a=np.array(LV[i].interpolate(s).coords[0]);b=np.array(LV[i].interpolate(s+.5).coords[0])-a;b/=np.linalg.norm(b);n=np.array([b[1],-b[0]])
-        for l in((1,-1) if not v['uno'] else (1,)):
-            c=a+n*l*(v['hw']+1.1)
-            if tr.query(c)[0]<14 or not shapely.contains_xy(URB,*c):continue
-            A.append((*c,0))
+    if t.get('natural')=='tree' and k in P:
+        pal=t.get('leaf_type')=='palm' or 'palm' in str(t.get('species','')).lower();d,_i=tr.query(P[k])
+        if d>3.2:A.append((*P[k],2.2 if pal else .28))
 A=np.array(A);pt=shapely.points(A[:,:2]);mal=np.zeros(len(A),bool)
 i,j=TB.query(pt,predicate='dwithin',distance=.55);mal[i]=True;i,j=EDG.query(pt,predicate='dwithin',distance=1.2);mal[i]=True
-SPR=shapely.STRtree([Point(s[0],s[1]) for s in SP]);i,j=SPR.query(pt,predicate='dwithin',distance=2.3);mal[i]=True
-i=dentro(A[:,0],A[:,1]);A=A[~mal&i];print('árboles',len(A),Counter(A[:,2]))
+mal|=shapely.contains_xy(ABI.buffer(1.3),*A[:,:2].T);SPR=shapely.STRtree([Point(s[0],s[1]) for s in SP]);i,j=SPR.query(pt,predicate='dwithin',distance=2.3);mal[i]=True
+i=dentro(A[:,0],A[:,1]);A=A[~mal&i];print('árboles',len(A),Counter(A[:,2].astype(int)))
 np.save('arboles.npy',A)
 # ---- farolas: las reales y una fila donde no hay ninguna dibujada
 F=[P[k] for k,(x,y,t) in N.items() if t.get('highway')=='street_lamp' and k in P];TF=cKDTree(F);O=[]
@@ -162,7 +172,7 @@ for i in sup:
     for s in np.arange(9,LV[i].length-5,27. if v['hw']>3 else 24.):
         a=np.array(LV[i].interpolate(s).coords[0]);b=np.array(LV[i].interpolate(s+.5).coords[0])-a;b/=np.linalg.norm(b);n=np.array([b[1],-b[0]])*l0;l0=-l0;c=a+n*(v['hw']+.55)
         if shapely.contains_xy(URB,*c) and TF.query(c)[0]>22:F.append(tuple(c))
-F=np.array(F);pt=shapely.points(F);mal=np.zeros(len(F),bool);i,j=TB.query(pt,predicate='dwithin',distance=.2);mal[i]=True;i,j=EDG.query(pt,predicate='intersects');mal[i]=True;i,j=SPR.query(pt,predicate='dwithin',distance=1.6);mal[i]=True;F=F[~mal]
+F=np.array(F);pt=shapely.points(F);mal=shapely.contains_xy(ABI.buffer(.7),*F.T);i,j=TB.query(pt,predicate='dwithin',distance=.2);mal[i]=True;i,j=EDG.query(pt,predicate='intersects');mal[i]=True;i,j=SPR.query(pt,predicate='dwithin',distance=1.6);mal[i]=True;F=F[~mal]
 # que no se amontonen
 ok=[];T_=cKDTree(F);q=np.ones(len(F),bool)
 for a,b in T_.query_pairs(9):q[max(a,b)]=False

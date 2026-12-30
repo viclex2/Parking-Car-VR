@@ -138,7 +138,7 @@ func _sigue(dt: float) -> void:
 		q.yaw = lerp_angle(q.yaw, q.des_y, minf(1.0, dt * 6.0)); q.va = lerpf(q.va, q.des_v, minf(1.0, dt * 6.0)); q.des += Vector2(-sin(q.des_y), -cos(q.des_y)) * q.des_v * dt; q.p = q.des if q.p.distance_to(q.des) > 4.0 else (q.p as Vector2).lerp(q.des, minf(1.0, dt * 5.0)); _coloca(q, q.p, dt, ojo, yo)
 
 func _coloca(q: Dictionary, pos: Vector2, dt: float, ojo: Vector3, yo: Fisica) -> void:
-	var n: Node3D = q.n; var d2 := Vector2(ojo.x, ojo.z).distance_squared_to(pos); var y := yo.suelo(pos) if d2 < 3600.0 and yo.ciudad else (0.14 if not ciudad.grande else ciudad.alto(pos) + 0.12); q.y = lerpf(q.get("y", y), y, minf(1.0, dt * 9.0)); var es := n.scale.x
+	var n: Node3D = q.n; var d2 := Vector2(ojo.x, ojo.z).distance_squared_to(pos); var y := yo.suelo(pos, INF if not ciudad.grande else ciudad.alto(pos)) if d2 < 3600.0 and yo.ciudad else (0.14 if not ciudad.grande else ciudad.alto(pos) + 0.12); q.y = lerpf(q.get("y", y), y, minf(1.0, dt * 9.0)); var es := n.scale.x
 	n.transform = Transform3D(Basis(Vector3.UP, q.yaw).scaled(Vector3.ONE * es), Vector3(pos.x, q.y, pos.y))
 	q.fase = fposmod(q.fase + q.va * dt / q.paso, 1.0); q.t = fposmod(q.t + dt / 6.0, 1.0); var an := smoothstep(0.08, 0.5, q.va)
 	for m: MeshInstance3D in q.m: m.set_instance_shader_parameter("fase", q.fase); m.set_instance_shader_parameter("andar", an); m.set_instance_shader_parameter("t_quieto", q.t)

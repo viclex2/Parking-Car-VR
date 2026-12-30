@@ -197,7 +197,8 @@ func _physics_process(dt: float) -> void:
 			var e: float = b.get("err", 0.0) * minf(1.0, dt * 6.0); b.err = b.get("err", 0.0) - e; b.s += b.v * dt + e
 			while b.s > C[b.c].l and b.sig >= 0: ocup[b.c].erase(i); b.s -= C[b.c].l; b.ant = b.c; b.c = b.sig; b.sig = b.sig2; b.sig2 = _otro(b.sig); ocup[b.c].append(i)
 			_poner(b, dt); b.tb = fmod(b.tb + dt * 1.4, 1.0); var gi: int = b.gi; b.it[0].visible = (gi == -1 or b.susto > 0.0) and b.tb < 0.5; b.it[1].visible = (gi == 1 or b.susto > 0.0) and b.tb < 0.5
-			var q: Dictionary = cajas[i]; var u := Vector2(-sin(b.yaw), -cos(b.yaw)); q.c = Vector2(b.n.position.x, b.n.position.z); q.a = atan2(u.y, u.x); q.v = u * b.v; continue
+			var q: Dictionary = cajas[i]; var u := Vector2(-sin(b.yaw), -cos(b.yaw)); q.c = Vector2(b.n.position.x, b.n.position.z); q.a = atan2(u.y, u.x); q.v = u * b.v; if ciudad.grande: q.z = Vector2(b.n.position.y, b.n.position.y + 1.6)
+			continue
 		if (i + _tic) % 3 == 0: _pensar(i, b, dt * 3.0)
 		b.v = maxf(0.0, b.v + b.a * dt)
 		if b.susto > 0.0: b.susto -= dt; b.v = 0.0
@@ -206,6 +207,7 @@ func _physics_process(dt: float) -> void:
 			ocup[b.c].erase(i); b.s -= C[b.c].l; b.ant = b.c; b.c = b.sig; b.sig = b.sig2; b.sig2 = _otro(b.sig); ocup[b.c].append(i); b.cruza = false
 		_poner(b, dt)
 		var c: Dictionary = cajas[i]; var f := Vector2(-sin(b.yaw), -cos(b.yaw)); c.c = Vector2(b.n.position.x, b.n.position.z); c.a = atan2(f.y, f.x); c.v = f * b.v
+		if ciudad.grande: c.z = Vector2(b.n.position.y, b.n.position.y + 1.6)
 
 func _hueco(i: int, b: Dictionary) -> Array:
 	## [distancia libre, velocidad del de delante]
@@ -227,7 +229,7 @@ func _hueco(i: int, b: Dictionary) -> Array:
 	var mio := Vector2(b.n.position.x, b.n.position.z)
 	for f: Fisica in ciudad.mundo.fisicas():
 		var yo: Vector2 = f.pos
-		if yo.distance_to(mio) >= 48.0 + b.v * 1.6: continue
+		if yo.distance_to(mio) >= 48.0 + b.v * 1.6 or absf(f.alto - b.n.position.y) > 3.0 and ciudad.grande and C[b.c].has("z"): continue
 		var fy := f.adelante(); var x: float = b.L * 0.5 - 0.6; var lim := minf(mejor + b.L, 9.0 + b.v * 3.4)
 		while x < lim:
 			var q := _ruta(b, x) - yo; var u := absf(q.dot(fy)) - (f.LARGO_DEL + f.LARGO_TRAS) * 0.5; var w := absf(q.x * fy.y - q.y * fy.x) - f.ANCHO
@@ -327,7 +329,7 @@ func _paso(i: int, b: Dictionary, linea: float) -> bool:
 			lejos += C[q].l; q = _antes(q)
 			if q < 0 or q == x.cede[0]: break
 		for r: int in x.cede:
-			for f: Fisica in FF: for p: Vector2 in C[r].p: if p.distance_to(f.pos) < 2.8 and (absf(f.v) > 0.6 or r == x.cede[0]): return false
+			for f: Fisica in FF: for p: Vector2 in C[r].p: if p.distance_to(f.pos) < 2.8 and (not ciudad.grande or absf(ciudad.alto(p) - f.alto) < 3.5) and (absf(f.v) > 0.6 or r == x.cede[0]): return false
 		return true
 	var prisa := 1.0 if b.esp < 14.0 else 0.6                       # quien lleva mucho esperando se conforma con menos hueco
 	for q: int in x.conf:
@@ -346,7 +348,9 @@ func _paso(i: int, b: Dictionary, linea: float) -> bool:
 		# el jugador viene por ese carril
 		for f: Fisica in FF: if _jugador_en(o_c, f) < 6.0 + absf(f.v) * 3.6 * prisa and absf(f.v) > 0.8: return false
 	# el jugador está en medio del cruce
-	for f: Fisica in FF: for p: Vector2 in x.p: if p.distance_to(f.pos) < 3.0: return false
+	for f: Fisica in FF:
+		if x.has("z") and absf(x.z[0] - f.alto) > 3.0 or not x.has("z") and ciudad.grande and absf(ciudad.alto(x.p[0]) - f.alto) > 3.5: continue
+		for p: Vector2 in x.p: if p.distance_to(f.pos) < 3.0: return false
 	return true
 
 var _her: Dictionary = {}; var _ent: Dictionary = {}
@@ -369,6 +373,7 @@ func _antes(c: int) -> int:
 func _jugador_en(c: int, f: Fisica) -> float:
 	## metros que le faltan al jugador para acabar el carril c, o infinito si no va por él
 	var P: PackedVector2Array = C[c].p; var S: PackedFloat32Array = C[c].s; var mejor := 1e9; var r := 1e9
+	if C[c].has("z") and absf(C[c].z[-1] - f.alto) > 3.5: return 1e9
 	for k in range(maxi(0, P.size() - 12), P.size()):
 		var q := P[k].distance_to(f.pos)
 		if q < mejor: mejor = q; r = C[c].l - S[k]
@@ -409,7 +414,7 @@ func _poner(b: Dictionary, dt: float) -> void:
 func _alt(b: Dictionary, p: Vector2, x: float) -> float:
 	var h := ciudad.alto(p); var c: Dictionary = C[b.c]
 	if not c.has("z"): return h
-	var S: PackedFloat32Array = c.s; var s := clampf(b.s + x, 0.0, c.l); var i := clampi(S.bsearch(s), 1, S.size() - 1); return maxf(h, lerpf(c.z[i - 1], c.z[i], (s - S[i - 1]) / maxf(0.001, S[i] - S[i - 1])))
+	var S: PackedFloat32Array = c.s; var s := clampf(b.s + x, 0.0, c.l); var i := clampi(S.bsearch(s), 1, S.size() - 1); return lerpf(c.z[i - 1], c.z[i], (s - S[i - 1]) / maxf(0.001, S[i] - S[i - 1]))
 
 func golpeado(i: int) -> void:
 	var b: Dictionary = bots[i]

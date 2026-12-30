@@ -82,7 +82,59 @@ def b13():
     h=(1.1,1.9,.5,2.9);pared([h]);caja(1.1,1.9,.26,.3,.5,2.9,mat('vidrio',VID,1.));reja(1.1,1.9,.5,2.9,y=.24,paso=.2);p=mat('piedra',(.52,.50,.45),.05);caja(1.0,1.1,-.03,.1,.45,2.95,p);caja(1.9,2.0,-.03,.1,.45,2.95,p)
 def b14():h=(0,3,1.7,2.5);pared([h]);ventana(0,3,1.7,2.5,marco=ALU,nm='alu',hojas=4)
 def b15():h=(0,3,.35,2.75);pared([h]);ventana(0,3,.35,2.75,marco=(.09,.095,.10),nm='gris',hojas=3,y=.1);caja(0,3,-.02,.1,2.75,3.0,mat('gris2',(.20,.205,.21),.3))
-B=[b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,b10,b11,b12,b13,b14,b15]
+TER=(.47,.20,.095);BLA=(.78,.78,.76)
+def molde(x0,x1,z0,z1,w=.13,pie=True,c=TER,nm='molde'):
+    """recerco de color alrededor del hueco"""
+    m=mat(nm,c,.05);caja(x0-w,x1+w,-.05,.02,z1,z1+w,m);caja(x0-w-.05,x1+w+.05,-.07,.02,z1+w,z1+w+.05,m)
+    if pie:caja(x0-w,x1+w,-.07,.02,z0-.09,z0,m)
+    for a,b in((x0-w,x0),(x1,x1+w)):caja(a,b,-.05,.02,z1-.28,z1,m)
+def reja2(x0,x1,z0,z1):
+    """reja con barrotes, dos pletinas y adorno en el centro"""
+    m=mat('hierro',HIE,.3)
+    for a in np.arange(x0,x1+.01,(x1-x0)/round((x1-x0)/.115)):cil(a,-.10,z0,z1,.010,m)
+    for z in(z0+.02,z0+.22,z1-.22,z1-.02):caja(x0-.02,x1+.02,-.112,-.088,z-.013,z+.013,m)
+    c=(x0+x1)/2;h=(z0+z1)/2
+    for k in range(10):
+        a=k*math.pi/5;caja(c+math.cos(a)*.13-.018,c+math.cos(a)*.13+.018,-.115,-.09,h+math.sin(a)*.17-.018,h+math.sin(a)*.17+.018,m)
+def b16():h=(.85,2.15,1.0,2.35);pared([h]);ventana(*h,per=.9,marco=BLA,nm='bla');molde(*h);reja2(.80,2.20,.93,2.40)
+def b17():h=(.85,2.15,.10,2.30);pared([h]);ventana(*h,per=.55,marco=BLA,nm='bla',cort=.2);molde(*h,pie=False)
+def arco(x0,x1,z0,z1,n=70):
+    """arco: tapa las esquinas de arriba del hueco"""
+    W=mat('pared',(1,1,1),0,True);c=(x0+x1)/2;r=(x1-x0)/2
+    for i in range(n):
+        a,b=x0+(x1-x0)*i/n,x0+(x1-x0)*(i+1)/n;q=min(abs(a-c),abs(b-c)) if (a-c)*(b-c)>0 else 0;z=z1-r*.62+math.sqrt(max(0,r*r-q*q))*.62
+        if z<z1-.004:caja(a,b,.002,.30,z,z1-.001,W)
+def b18():
+    h=(.22,2.78,.0,2.62);pared([h]);arco(*h);W=mat('pared',(1,1,1),0,True);L=mat('ladri',(.24,.105,.06),.03);caja(0,3,1.25,1.35,0,2.8,L);caja(.0,.22,.3,1.35,0,2.7,W);caja(2.78,3,.3,1.35,0,2.7,W);caja(0,3,.3,1.35,2.62,2.7,W)
+    p=mat('puertab',(.70,.70,.68),.2);caja(.48,1.34,1.18,1.25,.12,2.12,p)
+    for z in(.35,1.2):caja(.60,1.22,1.16,1.18,z,z+.62,mat('puertab2',(.60,.60,.58),.2))
+    q=(1.72,2.42,1.05,2.05);caja(q[0],q[1],1.2,1.24,q[2],q[3],mat('vidrio',VID,1.));caja(q[0]-.06,q[1]+.06,1.19,1.22,q[3],q[3]+.07,mat('m_bla',BLA,.25));m=mat('hierro',HIE,.3)
+    for a in np.arange(q[0],q[1]+.01,.1):cil(a,1.12,q[2],q[3],.009,m)
+    for a in np.arange(1.45,2.76,.11):cil(a,.12,.12,1.0,.010,m)
+    caja(1.42,2.78,.10,.14,.98,1.02,m);caja(1.42,2.78,.10,.14,.12,.15,m);caja(.0,3.,-.02,1.3,.0,.10,mat('piedra',(.52,.50,.45),.05))
+def b19():
+    h=(.25,2.75,.0,2.25);pared([h]);p=mat('garajeb',(.66,.66,.64),.2)
+    for i in range(9):caja(.25,2.75,.14,.18,i*.25+.008,i*.25+.242,p)
+    caja(.25,2.75,.18,.20,0,2.25,mat('oscuro',(.03,.03,.03)));caja(1.42,1.58,.11,.14,1.0,1.04,mat('hierro',HIE,.3));molde(*h,pie=False,w=.10)
+def b20():
+    h=(.55,2.45,.10,2.35);pared([h]);ventana(*h,per=.3,cort=.25,marco=ALU,nm='alu');t=mat('toldov',(.035,.20,.13),.0)
+    for i in range(12):a=i/12;caja(.42,2.58,-.02-a*.62,-.0-a*.62+.02,2.45-a*.55-.05,2.45-a*.55,t)
+    caja(.42,2.58,-.66,-.64,1.72,1.92,t)
+def b21():
+    h=(.55,2.45,.10,2.35);pared([h]);ventana(*h,per=.4,cort=.25,marco=BLA,nm='bla');k=16
+    for j in range(k):
+        t=mat('toldo%d'%(j%2),[(.62,.58,.48),(.30,.10,.07)][j%2],.0);x=.42+2.16*j/k
+        for i in range(12):a=i/12;caja(x,x+2.16/k,-.02-a*.62,-.0-a*.62+.02,2.45-a*.55-.05,2.45-a*.55,t)
+        caja(x,x+2.16/k,-.66,-.64,1.72,1.92,t)
+def b22():h=(1.05,1.95,1.05,2.2);pared([h]);ventana(*h,per=.97,marco=BLA,nm='bla');molde(*h)
+def b23():
+    h=(.25,2.75,.0,2.45);pared([h]);p=mat('chapav',(.02,.085,.05),.25);o=mat('oscuro',(.03,.03,.03));caja(.25,2.75,.18,.22,0,2.45,o)
+    for a in(.27,1.51):
+        caja(a,a+1.22,.12,.17,.02,2.42,p)
+        for z in(.12,1.1):caja(a+.1,a+1.12,.105,.12,z,z+.88,p)
+        for i in range(4):caja(a+.12+i*.26,a+.30+i*.26,.10,.12,2.08,2.32,mat('vidrio',VID,1.))
+    caja(1.40,1.44,.08,.12,1.0,1.25,mat('hierro',HIE,.3))
+B=[b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,b10,b11,b12,b13,b14,b15,b16,b17,b18,b19,b20,b21,b22,b23]
 def rend(i):
     limpia();MAT.clear();B[i]();sc=bpy.context.scene;sc.render.engine='CYCLES';sc.cycles.device='CPU';sc.render.resolution_x=sc.render.resolution_y=R;sc.view_settings.view_transform='Raw';sc.display_settings.display_device='sRGB';sc.cycles.use_denoising=False;sc.cycles.pixel_filter_type='BLACKMAN_HARRIS';sc.render.image_settings.file_format='PNG';sc.render.image_settings.color_mode='RGB';sc.render.image_settings.color_depth='16'
     c=bpy.data.cameras.new('c');c.type='ORTHO';c.ortho_scale=3;o=bpy.data.objects.new('c',c);o.location=(1.5,-5,1.5);o.rotation_euler=(math.pi/2,0,0);sc.collection.objects.link(o);sc.camera=o
@@ -98,4 +150,4 @@ def rend(i):
             else:
                 a=t.nodes.new('ShaderNodeAmbientOcclusion');a.inputs['Distance'].default_value=.9;a.samples=16;t.links.new(a.outputs['AO'],e.inputs[0])
         sc.cycles.samples={'ao':24}.get(q,12);sc.render.filepath=f'{OUT}/{i}_{q}.png';bpy.ops.render.render(write_still=True)
-for i in ([int(a) for a in sys.argv[sys.argv.index('--')+1:]] if '--' in sys.argv else range(16)):rend(i)
+for i in ([int(a) for a in sys.argv[sys.argv.index('--')+1:]] if '--' in sys.argv else range(24)):rend(i)

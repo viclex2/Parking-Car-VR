@@ -116,16 +116,33 @@ func relieve(p: Vector2) -> float:
 	x -= ix; y -= iy
 	return alt_z0 + (alt_z1 - alt_z0) / 65535.0 * lerpf(lerpf(alturas.decode_u16(i), alturas.decode_u16(i + 2), x), lerpf(alturas.decode_u16(j), alturas.decode_u16(j + 2), x), y)
 
-func suelo(p: Vector2) -> float:
+func suelo(p: Vector2, ref := INF) -> float:
 	if monte:
 		var h := relieve(p)
 		if not aceras.is_empty():
 			var t := Vector2i(int(floor(p.x / 200.0)), int(floor(-p.y / 200.0))); var m: Variant = aceras.get(t)
 			if m != null: var ix := clampi(int((p.x - t.x * 200.0) * 2.0), 0, 399); var iy := clampi(int((-p.y - t.y * 200.0) * 2.0), 0, 399); if (m[iy * 50 + (ix >> 3)] >> (ix & 7)) & 1 == 0: h += 0.12
-			for q: Array in tableros:
-				var c := Geometry2D.get_closest_point_to_segment(p, q[0], q[1]); if c.distance_squared_to(p) > q[4] * q[4]: continue
-				var z: float = lerpf(q[2], q[3], c.distance_to(q[0]) / maxf(0.01, q[0].distance_to(q[1]))); if z > h and absf(z - alto) < 1.3: h = z
-		return h
+		if tableros.is_empty(): return h
+		# puentes (0), calle hundida a cielo abierto (1, ahí no hay terreno) y tapada (2): se pisa lo más alto que no quede por encima
+		var tope := (alto if ref == INF else ref) + 1.0; var mejor := -INF; var otro := INF; var hay := true; var pz := 0.0; var pw := 0.0
+		for q: Array in tableros:
+			var c := Geometry2D.get_closest_point_to_segment(p, q[0], q[1]); var d2 := c.distance_squared_to(p); if d2 > q[4] * q[4]: continue
+			var ab: Vector2 = q[1] - q[0]; var la := maxf(0.01, ab.length())
+			if q[5] == 0: var x: float = (p - q[0]).dot(ab) / la; if x < -0.5 or x > la + 0.5: continue      # un puente no sigue más allá de su extremo
+			var z: float = lerpf(q[2], q[3], c.distance_to(q[0]) / la)
+			if q[5] > 0:
+				var w := 1.0 / pow(0.35 + sqrt(d2), 4.0); pz += z * w; pw += w
+				if q[5] == 1: hay = false
+			elif z <= tope: mejor = maxf(mejor, z)
+			else: otro = minf(otro, z)
+		if pw > 0.0:
+			pz /= pw
+			if pz <= tope: mejor = maxf(mejor, pz)
+			else: otro = minf(otro, pz)
+		if hay:
+			if h <= tope: mejor = maxf(mejor, h)
+			else: otro = minf(otro, h)
+		return mejor if mejor > -INF else otro
 	if ciudad:
 		var ix := int((p.x - alt_o.x) / alt_e); var iy := int((p.y - alt_o.y) / alt_e)
 		return 0.0 if ix < 0 or iy < 0 or ix >= alt_w or iy >= alt_h else alturas[iy * alt_w + ix] * 0.14 / 255.0
@@ -182,12 +199,15 @@ func actualizar_cercanas() -> void:
 		if absf(c.c.x - pos.x) < 14.0 + h.x + h.y and absf(c.c.y - pos.y) < 14.0 + h.x + h.y:
 			cercanas.append(c)
 
+## lo que está a otra altura (encima o debajo de un puente) no estorba
+func otra_altura(c: Dictionary) -> bool: return c.has("z") and (alto + 1.35 < c.z.x or alto + 0.3 > c.z.y)
+
 func choca(p: Vector2, y: float) -> bool:
 	var k := caja_coche(p, y)
 	for c: Dictionary in cercanas:
-		if obb(k[0], k[1], k[2], c.c, c.h, c.a): return true
+		if not otra_altura(c) and obb(k[0], k[1], k[2], c.c, c.h, c.a): return true
 	for c: Dictionary in moviles:
-		if obb(k[0], k[1], k[2], c.c, c.h, c.a): return true
+		if not otra_altura(c) and obb(k[0], k[1], k[2], c.c, c.h, c.a): return true
 	return false
 
 func escalon(p: Vector2, y: float) -> bool:
@@ -202,6 +222,7 @@ func distancia(origen: Vector2, dir: Vector2, maximo: float) -> float:
 	## rayo 2D contra las cajas cercanas y los bordillos
 	var mejor := maximo
 	for c: Dictionary in cercanas + moviles:
+		if otra_altura(c): continue
 		var u := Vector2(cos(c.a), sin(c.a)); var w := Vector2(-u.y, u.x)
 		var o: Vector2 = origen - c.c
 		var ox := o.dot(u); var oy := o.dot(w); var dx := dir.dot(u); var dy := dir.dot(w)
@@ -391,6 +412,7 @@ func _resolver(np: Vector2, ny: float, fw: Vector2, iz: Vector2) -> bool:
 	for vez in 3:
 		var k := caja_coche(p, ny); var peor: Array = []; var quien := {}
 		for c: Dictionary in cercanas + moviles:
+			if otra_altura(c): continue
 			var m := choque(k[0], k[1], k[2], c.c, c.h, c.a)
 			if not m.is_empty() and (peor.is_empty() or m[1] > peor[1]): peor = m; quien = c
 		if peor.is_empty(): break
@@ -408,7 +430,7 @@ func _resolver(np: Vector2, ny: float, fw: Vector2, iz: Vector2) -> bool:
 	if hay:
 		var k2 := caja_coche(p, ny); var libre := true
 		for c: Dictionary in cercanas + moviles:
-			if obb(k2[0], k2[1], k2[2], c.c, c.h, c.a): libre = false; break
+			if not otra_altura(c) and obb(k2[0], k2[1], k2[2], c.c, c.h, c.a): libre = false; break
 		if libre: pos = p; yaw = wrapf(ny, -PI, PI)
 		else: v = 0.0; vl = 0.0; giro = 0.0
 	return hay

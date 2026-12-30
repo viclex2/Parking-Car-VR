@@ -3,6 +3,7 @@ from edif_h import *
 import sys,struct,zlib
 V,_e=pickle.load(open('vias.pkl','rb'));D,SEM,U,TR_,gr,radio=pickle.load(open('carriles.pkl','rb'));SP,ZON,BAN=pickle.load(open('plazas.pkl','rb'));VOL=pickle.load(open('vol.pkl','rb'))
 TA=200
+ZJ=pickle.load(open('zanjas.pkl','rb'));ABI=ZJ['ABI'];BAB=ABI.boundary.buffer(.25);kAB=shapely.STRtree([g for g in getattr(ABI,'geoms',[ABI])]);gAB=list(getattr(ABI,'geoms',[ABI]))
 import shapely.geometry.base as _b
 for _n in('difference','intersection','union'):
     def _f(a,b,grid_size=None,_o=getattr(shapely,_n)):
@@ -37,6 +38,16 @@ for i,(ns,t) in list(W.items())+[(k,([],t)) for k,(m,t) in R.items() if t.get('t
 for i,(ns,t) in W.items():
     if t.get('highway')=='pedestrian' and t.get('area')!='yes' and len(linea(ns))>1:PE.append(LineString(linea(ns)).buffer(2.6,quad_segs=2))
     if t.get('waterway')=='river' and t.get('tunnel')!='yes' and len(linea(ns))>1:AG.append(LineString(linea(ns)).buffer(5.5 if 'Genil' in t.get('name','') else 2.6))
+CI,CAM,JU=[],[],[]                              # carril bici, caminos de paseo, zonas de juego
+for i,(ns,t) in W.items():
+    h=t.get('highway');l=linea(ns)
+    if len(l)<2 or t.get('tunnel')=='yes' or t.get('bridge')=='yes':continue
+    if h=='cycleway' and t.get('surface') not in('unpaved','ground','dirt','gravel'):CI.append(LineString(l).buffer(1.05,quad_segs=2,cap_style=2))
+    elif h in('footway','path','track') and t.get('footway') not in('sidewalk','crossing') and t.get('area')!='yes':CAM.append((LineString(l).buffer({'footway':.95,'path':.75,'track':1.5}[h],quad_segs=1),t.get('surface') in('asphalt','paved','paving_stones','concrete','sett','concrete:plates') or h=='footway' and not t.get('surface')))
+    elif t.get('leisure')=='playground':
+        p=poli(ns)
+        if p:JU.append(p)
+print('carril bici',len(CI),'caminos',len(CAM),'juegos',len(JU))
 print('agua',len(AG),'verde',len(VE),'parque',len(TI),'peatonal',len(PE),'cultivo',len(CU),'deporte',len(DE))
 # zona urbana: donde hay acera
 C0=shapely.union_all(shapely.buffer([e.centroid for e in EDP],38,quad_segs=2),grid_size=.5);URB=C0.buffer(12,quad_segs=2).buffer(-20,quad_segs=2)
@@ -54,6 +65,7 @@ def polis(g):
     if g.is_empty:return []
     if g.geom_type=='Polygon':return [g]
     return [q for q in getattr(g,'geoms',[]) if q.geom_type=='Polygon' and q.area>.02]
+kCI=Cap(CI);kC1=Cap([c for c,p in CAM if p]);kC2=Cap([c for c,p in CAM if not p]);kJU=Cap(JU)
 URB_V=None
 def subida(q):
     """cuánto sube la acera sobre la calzada en esos puntos"""
@@ -73,6 +85,21 @@ def malla(ti,tj):
         e=TA/n;u=(X-ti*TA)/e;v=(Y-tj*TA)/e;i=np.floor(u);j=np.floor(v);u-=i;v-=j;f=lambda a,b:alto(ti*TA+(i+a)*e,tj*TA+(j+b)*e)
         r.append((e,np.percentile(abs(z-((f(0,0)*(1-u)+f(1,0)*u)*(1-v)+(f(0,1)*(1-u)+f(1,1)*u)*v)),[95,98.5])))
     a=next((e for e,(p,q) in r if q<.055),8.);b=next((e for e,(p,q) in r if p<.10),14.3);return a,max(b,14.3)
+SCO=np.load('suelo_color.npy').astype(np.float32);PISC=[p for p in pickle.load(open('piscinas.pkl','rb')) if p.area<150 and not kCAL.en(p.buffer(3.5))];kPI=Cap(PISC)
+KC={3:1.08,4:.82,6:1.3,1:1.3}
+def cfoto(q):
+    """color del suelo en la foto aérea (lineal), un poco más vivo"""
+    x=np.clip((q[...,0]+10240)/2-.5,0,SCO.shape[1]-1.01);y=np.clip((4096-q[...,1])/2-.5,0,SCO.shape[0]-1.01);i=x.astype(int);j=y.astype(int);u=(x-i)[...,None];v=(y-j)[...,None];c=(SCO[j,i]*(1-u)+SCO[j,i+1]*u)*(1-v)+(SCO[j+1,i]*(1-u)+SCO[j+1,i+1]*u)*v
+    g=c@np.array([.3,.59,.11],np.float32);g=np.maximum(g,.004)[...,None];n=g**.62*.50;return np.clip(n*(1+(c/g-1)*1.12),.004,.6)      # las sombras de la foto se levantan
+def clar(q):
+    c=np.array(q.buffer(-2).exterior.coords if not q.buffer(-2).is_empty and q.buffer(-2).geom_type=='Polygon' else q.exterior.coords);c=np.vstack([c,np.array(q.representative_point().coords)]);return float(np.median(cfoto(c)@np.array([.3,.59,.11])))
+def pinta_foto(t,la,fijo=None):
+    """reparte los triángulos entre hierba y tierra según lo verde que salga en la foto"""
+    if not len(t):return []
+    c=cfoto(t);v=(c[...,1]/(c[...,0]+1e-4)).mean(1)>.99;r=[]
+    for m,l in((v,3),(~v,4 if fijo is None else fijo)):
+        if m.any():r.append((t[m],l,np.clip(c[m]/KC[l],0,1.28).astype(np.float32),1))
+    return r
 def tesela(ti,tj):
     m1,m2=malla(ti,tj)
     b=box(ti*TA,tj*TA,(ti+1)*TA,(tj+1)*TA);B=b.buffer(14,join_style=2)
@@ -82,26 +109,36 @@ def tesela(ti,tj):
     ced=ed.buffer(.25,join_style=2);tod=tod.difference(ced).simplify(.09);ce=tod.intersection(ce.buffer(.02));cal=tod.difference(ce)
     lot=une(kLOT.en(B)).difference(ced).difference(tod);du=tod.union(lot)
     urbano=URB.intersects(b);bor=Polygon()
-    libre=b.difference(du)
+    zan=une([gAB[k] for k in kAB.query(B,predicate='intersects')],B);libre=b.difference(du)
+    if not zan.is_empty:libre=libre.difference(zan);cal=cal.difference(zan);ce=ce.difference(zan);lot=lot.difference(zan)
     out=[]
     def saca(g):
         nonlocal libre
         q=g.intersection(libre)
         if not q.is_empty:libre=libre.difference(g)
         return q
-    pe=saca(une(kPE.en(b)));ag=saca(une(kAG.en(b)));cer=saca(tod.buffer(2.6,quad_segs=2).intersection(URB)) if urbano else Polygon()
-    dep=[(saca(d),sDE[id(d)]) for d in kDE.en(b)];ve=saca(une(kVE.en(b)));pa=saca(une(kTI.en(b)));cul=[(saca(une([g for g in kCU.en(b) if CLA[id(g)]==k])),*q) for k,q in enumerate(((3,(.62,.86,.50)),(4,(1.0,.84,.52)),(4,(.60,.47,.36)),(3,(.95,1.02,.62)),(4,(.74,.66,.47)),(4,(.72,.67,.55))))]
+    pe=saca(une(kPE.en(b)));ag=saca(une(kAG.en(b)));pis=saca(une(kPI.en(b)).difference(ced));ci=saca(une(kCI.en(b)));cer=saca(tod.buffer(2.6,quad_segs=2).intersection(URB)) if urbano else Polygon()
+    ju=saca(une(kJU.en(b)));dep=[(saca(d),sDE[id(d)]) for d in kDE.en(b)];c1=saca(une(kC1.en(b)));c2=saca(une(kC2.en(b)));ve=saca(une(kVE.en(b)));pa=saca(une(kTI.en(b)));cul=[(saca(une([g for g in kCU.en(b) if CLA[id(g)]==k])),*q) for k,q in enumerate(((3,(.62,.86,.50)),(4,(1.0,.84,.52)),(4,(.60,.47,.36)),(3,(.95,1.02,.62)),(4,(.74,.66,.47)),(4,(.72,.67,.55))))]
     pat=libre.intersection(URB).intersection(shapely.union_all([EDP[k] for k in ne]).buffer(7,quad_segs=1).buffer(-1.5,quad_segs=1)) if urbano and len(ne) else Polygon();ti_=libre.difference(pat)
     casco=CASCO.intersects(b)
+    c2_=None
     # capa, tinte, malla, nivel (0 calzada, 1 acera, 2 agua)
-    for g,la,c,e,nv in((cal,0,(.115,.115,.12),m1,0),(ce,2,(.86,.84,.80),m1,0),(lot,0,(.145,.143,.14),m1,0),(cer,1,(.315,.31,.295),m2,1),(pe,2 if casco else 1,(.90,.86,.80) if casco else (.36,.34,.305),m2,1),(ag,-1,(.05,.085,.08),25,2),(ve,3,(1.,1.,1.),m2,1),(pa,4,(.86,.74,.58),m2,1),*[(g_,la_,c_,max(m2,25),1) for g_,la_,c_ in cul],(pat,6,(.27,.26,.24),m2,1),(ti_,3,(1.45,1.18,.72),max(m2,25),1)):
-        g=g.intersection(b)
-        if not g.is_empty:out.append((trocea(g,e,b),la,c,nv))
-    for g,s in dep:out.append((trocea(g.intersection(b),25,b),3 if s in('grass','artificial_turf') else 6,(.9,1.05,.8) if s in('grass','artificial_turf') else (.16,.26,.20),1))
+    for g,la,c,e,nv in((cal,0,(.115,.115,.12),m1,0),(ce,2,(.86,.84,.80),m1,0),*[(q,*((0,(.145,.143,.14)) if clar(q)<.27 else (4,tuple(np.clip(np.array(cfoto(np.array(q.representative_point().coords)))[0]/KC[4]*.95,0,1.2)))),m1,0) for q in polis(lot)],(cer,1,(.315,.31,.295),m2,1),(pe,2 if casco else 1,(.90,.86,.80) if casco else (.36,.34,.305),m2,1),(ag,-1,(.05,.085,.08),25,2),(ci,0,(.27,.070,.048),m2,1),(c1,1,(.36,.345,.31),m2,1),(c2,4,(.80,.70,.52),m2,1),(ve,3,(1.,1.,1.),m2,1),(pa,4,(.86,.74,.58),m2,1),*[(g_,la_,c_,max(m2,25),1) for g_,la_,c_ in cul],(pat,6,(.27,.26,.24),m2,1),(ti_,3,(1.45,1.18,.72),max(m2,25),1)):
+        es=g is c2;g=g.intersection(b)
+        if g.is_empty:continue
+        if nv==1 and la in(3,4) and not es:out+=pinta_foto(trocea(g,min(e,16.),b),la)
+        elif la==6 and nv==1:out+=pinta_foto(trocea(g,min(e,16.),b),la,6)
+        else:out.append((trocea(g,e,b),la,c,nv))
+    if not pis.is_empty:out.append((trocea(pis.intersection(b),25,b),-1,(.16,.50,.58),3))
+    for g,s in dep+[(ju,'juego')]:
+        t=trocea(g.intersection(b),6.,b)
+        if len(t):c=cfoto(t);l=3 if s in('grass','artificial_turf') and np.median(c[...,1]/(c[...,0]+1e-4))>.97 else 6;out.append((t,l,np.clip(c/KC[l],0,1.28).astype(np.float32),1))
+    if not lot.is_empty:                        # aparcamientos: asfalto o zahorra según la foto
+        out=[o for o in out if o[2]!=(.145,.143,.14)] if 0 else out
     # tapa de bordillos: pared vertical por el lado de la calzada
     cu_=[]
     if urbano and not du.is_empty:
-        l=du.intersection(b).boundary.difference(b.boundary.buffer(.05)).difference(ed.buffer(.35)).intersection(URB)
+        l=du.intersection(b).boundary.difference(b.boundary.buffer(.05)).difference(ed.buffer(.35)).difference(zan.buffer(.3)).intersection(URB)
         for s in (l.geoms if hasattr(l,'geoms') else [l]):
             if s.geom_type!='LineString':continue
             c=np.array(s.coords)

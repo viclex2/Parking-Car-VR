@@ -2,7 +2,7 @@ class_name Red
 extends Node
 ## Multijugador en la misma red (wifi o cable) entre PC, Quest 3 y Android. Uno crea la partida; los demás la ven solos y entran.
 ## El que la crea manda en el mapa, los coches aparcados, el tráfico, los peatones, los semáforos y el tiempo.
-const PROTO := 16                      # sólo se juntan los que llevan la misma versión del juego
+const PROTO := 17                      # sólo se juntan los que llevan la misma versión del juego
 const P_JUEGO := 47800; const P_BUSCA := 47801; const MAX := 8
 var mundo: Node3D; var coche: Coche
 var modo := 0                          # 0 fuera, 1 la he creado yo, 2 he entrado en la de otro

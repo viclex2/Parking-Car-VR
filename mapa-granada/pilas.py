@@ -20,7 +20,7 @@ for i,q in enumerate(Q):
 for n,L in(('diff',D),('nor',N),('arm',A)):Image.fromarray((np.concatenate(L)*255).astype(np.uint8)).save(T+f'gr_pila_{n}.png')
 c=[];n=[]
 r=lambda i,q:np.asarray(Image.open(f'bays/{i}_{q}.png').convert('RGB')).astype(float)/255
-for i in range(16):
+for i in range(24):
     im=np.asarray(Image.open(f'bays/{i}_col.png'));co=r(i,'col')**(1/2.2);ma=r(i,'masc');no=r(i,'nor');ao=r(i,'ao')[...,0]
     if i==0:print(co.max(),ma.max(),ma[...,1].max(),no.mean((0,1)),ao.mean())
     c.append(np.dstack([co*(1-ma[...,:1])+.5*ma[...,:1],ma[...,0]]));n.append(np.dstack([no[...,0],no[...,2],ao,ma[...,1]]))
